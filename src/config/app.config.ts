@@ -33,7 +33,7 @@ export const appConfig: AppConfig = AppConfigSchema.parse({
   rolePermissions: DEFAULT_ROLE_PERMISSIONS,
   requestTypes: ['new_feature', 'change', 'bug', 'copy_design', 'checklist', 'non_code'],
   workflow: {
-    scopeCheck: true,
+    scopeCheck: false,
   },
   /** Unsubmitted requests saved to each account, to continue on any device */
   drafts: {
@@ -46,5 +46,6 @@ export const appConfig: AppConfig = AppConfigSchema.parse({
   mock: {
     reportSeconds: 6,
     workSeconds: 20,
+    mergeSeconds: 3,
   },
 } satisfies AppConfig)

@@ -71,17 +71,21 @@ test('requester screens', async ({ page }) => {
     await openInApp(page, route)
     await expectCursorContract(page, route)
   }
-  // Inside the account menu, and with a disabled button on screen (confirm needs every criterion).
+  // Inside the account menu.
   await openInApp(page, '/requests/1021')
-  await expect(page.getByRole('button', { name: '모두 확인했어요' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '확인했어요' })).toBeEnabled()
   await page.getByRole('button', { name: '내 계정' }).click()
-  await expectCursorContract(page, 'account menu + disabled confirm')
+  await expectCursorContract(page, 'account menu')
 })
 
 test('developer screens and sheets', async ({ page }) => {
   await loginAs(page, '담당자')
   for (const route of ['/work', '/work/regression', '/requests/1024', '/requests/1026']) {
     await openInApp(page, route)
+    // #1024 has a disabled button on screen: approving needs every criterion to pass on the preview.
+    if (route === '/requests/1024') {
+      await expect(page.getByRole('button', { name: '승인하고 확인 요청' })).toBeDisabled()
+    }
     await expectCursorContract(page, route)
   }
   await page.getByRole('button', { name: '작업 수행' }).click()

@@ -262,27 +262,12 @@ export const VerificationDraft = named(
       }),
     ),
   }),
-  'Saves checklist progress without changing status. Submit with confirmResult / reportIssue.',
+  "Saves the developer's test progress without changing status. Submit with approveWork.",
 )
-
-export const PreviewFeedbackInput = named(
-  'PreviewFeedbackInput',
-  z.discriminatedUnion('verdict', [
-    z.object({ verdict: z.literal('looks_good'), note: z.string().trim().max(1000).optional() }),
-    z.object({ verdict: z.literal('needs_change'), note: z.string().trim().min(1).max(1000) }),
-  ]),
-  'A change request needs a note so the developer knows what to change.',
-)
-export type PreviewFeedbackInput = z.infer<typeof PreviewFeedbackInput>
 
 export const RegressionUpdate = named(
   'RegressionUpdate',
   z.object({ checks: z.array(z.object({ id: z.string(), result: RegressionCheck.shape.result })) }),
-)
-
-export const ReleaseInput = named(
-  'ReleaseInput',
-  z.object({ scheduledDate: CalendarDate.optional(), note: z.string().max(500).optional() }),
 )
 
 export const RegressionQueue = named(
@@ -621,7 +606,8 @@ export const api = {
     method: 'POST',
     path: '/requests/{id}/transitions',
     tag: 'requests',
-    summary: 'Move a request through its lifecycle (409 when the transition is not allowed)',
+    summary:
+      'Move a request through its lifecycle (409 when the transition is not allowed). A developer approving the work on their own request confirms it in the same call (selfConfirm in docs/lifecycle.json).',
     params: IdParam,
     body: TransitionCommand,
     conflict: 'Transition not allowed in this status',
@@ -631,22 +617,10 @@ export const api = {
     method: 'PUT',
     path: '/requests/{id}/verification',
     tag: 'requests',
-    summary: 'Save QA checklist progress (requester, while in verification)',
-    conflict: 'invalid_transition: the request is not in verification',
+    summary: 'Save the test checklist while testing the preview (responsible developer, in code_review)',
+    conflict: 'invalid_transition: the request is not being tested (code_review)',
     params: IdParam,
     body: VerificationDraft,
-    response: WorkRequest,
-  }),
-  sendPreviewFeedback: endpoint({
-    method: 'PUT',
-    path: '/requests/{id}/preview-feedback',
-    tag: 'requests',
-    summary:
-      "The requester's reaction to the preview while the change is in code review (advisory; status unchanged)",
-    conflict:
-      'invalid_transition: there is no preview to react to (only in code review, once the AI made one)',
-    params: IdParam,
-    body: PreviewFeedbackInput,
     response: WorkRequest,
   }),
   updateRegression: endpoint({
@@ -658,18 +632,6 @@ export const api = {
     conflict: 'invalid_transition: the request is done, rejected or cancelled',
     params: IdParam,
     body: RegressionUpdate,
-    response: WorkRequest,
-  }),
-  updateRelease: endpoint({
-    method: 'PUT',
-    path: '/requests/{id}/release',
-    tag: 'requests',
-    summary:
-      'Set or change the planned release date (responsible developer; 400 when a new date is before today on the head-office calendar)',
-    conflict:
-      'invalid_transition: a release is planned only in code_review, verification, changes_requested or release_scheduled',
-    params: IdParam,
-    body: ReleaseInput,
     response: WorkRequest,
   }),
   uploadAttachment: endpoint({
@@ -792,7 +754,7 @@ export const api = {
     path: '/releases',
     tag: 'insights',
     summary:
-      'Planned and past releases grouped by date and project, company-wide for every viewer (schedule:view); cancelled and rejected requests are left out',
+      'Released requests by the day they were merged, and open ones by their desired date, grouped by date and project, company-wide for every viewer (schedule:view); cancelled and rejected requests are left out',
     query: z.object({ from: CalendarDate.optional(), to: CalendarDate.optional() }),
     response: ReleaseScheduleList,
   }),

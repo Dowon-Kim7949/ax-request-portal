@@ -310,10 +310,8 @@ function seedProjects(lang: ServerLanguage): Project[] {
 /* ------------------------------------------------------------------ */
 
 type Step =
-  /** Let the running AI job (report or work) finish at this time */
-  | { h: number; ai: true }
-  | { h: number; by: string; command: TransitionCommand }
-  | { h: number; by: string; release: string | number }
+  /** Let the running job finish at this time: the AI's report or work, or the merge */
+  { h: number; ai: true } | { h: number; by: string; command: TransitionCommand }
 
 interface ScenarioCopy {
   title: string
@@ -346,9 +344,6 @@ interface Scenario {
   patch?: (r: WorkRequest, lang: ServerLanguage) => WorkRequest
 }
 
-const passAll = (n: number) =>
-  Array.from({ length: n }, (_, i) => ({ criterionId: `c${i + 1}`, result: 'passed' as const }))
-
 /** The requester confirms the AI's reading (choices left out are filled in by `withDefaults`). */
 const approve = (requester: string, h: number): Step => ({
   h,
@@ -356,25 +351,25 @@ const approve = (requester: string, h: number): Step => ({
   command: { event: 'approveScope', choices: [] },
 })
 
-/** report → scope confirmed → run work → AI done → approve → requester confirms → released */
-function shipped(
-  dev: string,
-  requester: string,
-  start: number,
-  criteria: number,
-  releasedAfterDays = 3,
-): Step[] {
+/** The developer tests every criterion on the preview and approves (criteria filled in by `withDefaults`). */
+const tested = (dev: string, h: number): Step => ({
+  h,
+  by: dev,
+  command: { event: 'approveWork', checks: [] },
+})
+
+/** report → run work → AI done → tested and approved → requester confirms → merged and live */
+function shipped(dev: string, requester: string, start: number, releasedAfterDays = 3): Step[] {
   const t = (offset: number) => start - offset
   return [
     { h: t(1), ai: true },
     approve(requester, t(4)),
     { h: t(16), by: dev, command: { event: 'runWork' } },
     { h: t(17), ai: true },
-    { h: t(20), by: dev, command: { event: 'approveMerge' } },
-    { h: t(30), by: requester, command: { event: 'confirmResult', checks: passAll(criteria) } },
-    // release date = the day it actually shipped, as an offset from today
-    { h: t(31), by: dev, release: -Math.floor((start - releasedAfterDays * 24) / 24) },
-    { h: t(releasedAfterDays * 24), by: dev, command: { event: 'markReleased' } },
+    tested(dev, t(20)),
+    // Confirming puts it live: the merge finishes a moment later.
+    { h: t(releasedAfterDays * 24), by: requester, command: { event: 'confirmResult' } },
+    { h: t(releasedAfterDays * 24), ai: true },
   ]
 }
 
@@ -386,7 +381,7 @@ const SCENARIOS: Scenario[] = [
     projectId: 'p-portal',
     type: 'new_feature',
     targetIds: ['t-notice'],
-    steps: () => shipped('u-choi', 'u-kim', 24 * 30, 2, 9),
+    steps: () => shipped('u-choi', 'u-kim', 24 * 30, 9),
   },
   /* 1013 */ {
     by: 'u-lee',
@@ -394,7 +389,7 @@ const SCENARIOS: Scenario[] = [
     projectId: 'p-field',
     type: 'change',
     targetIds: ['t-photo'],
-    steps: () => shipped('u-jung', 'u-lee', 24 * 25, 1, 12),
+    steps: () => shipped('u-jung', 'u-lee', 24 * 25, 12),
   },
   /* 1014 */ {
     by: 'u-kim',
@@ -402,7 +397,7 @@ const SCENARIOS: Scenario[] = [
     projectId: 'p-admin',
     type: 'change',
     targetIds: ['t-stats'],
-    steps: () => shipped('u-choi', 'u-kim', 24 * 18, 1, 11),
+    steps: () => shipped('u-choi', 'u-kim', 24 * 18, 11),
   },
   /* 1015 */ {
     by: 'u-lee',
@@ -410,7 +405,7 @@ const SCENARIOS: Scenario[] = [
     projectId: 'p-portal',
     type: 'new_feature',
     targetIds: ['t-payments'],
-    steps: () => shipped('u-choi', 'u-lee', 24 * 14, 1, 12),
+    steps: () => shipped('u-choi', 'u-lee', 24 * 14, 12),
   },
   /* 1016 */ {
     by: 'u-lee',
@@ -435,7 +430,7 @@ const SCENARIOS: Scenario[] = [
       approve('u-kim', 24 * 10 - 3),
       { h: 24 * 9, by: 'u-choi', command: { event: 'runWork' } },
       { h: 24 * 9 - 1, ai: true },
-      { h: 24 * 8, by: 'u-choi', command: { event: 'approveMerge' } },
+      tested('u-choi', 24 * 8),
     ],
   },
   /* 1018 */ {
@@ -460,9 +455,9 @@ const SCENARIOS: Scenario[] = [
       approve('u-kim', 24 * 8 - 3),
       { h: 24 * 7, by: 'u-choi', command: { event: 'runWork' } },
       { h: 24 * 7 - 1, ai: true },
-      { h: 24 * 6, by: 'u-choi', command: { event: 'approveMerge' } },
-      { h: 24 * 4, by: 'u-kim', command: { event: 'confirmResult', checks: passAll(1) } },
-      { h: 24 * 3, by: 'u-choi', release: 1 },
+      tested('u-choi', 24 * 6),
+      { h: 24 * 4, by: 'u-kim', command: { event: 'confirmResult' } },
+      { h: 24 * 4, ai: true },
     ],
   },
   /* 1020 */ {
@@ -476,9 +471,9 @@ const SCENARIOS: Scenario[] = [
       approve('u-lee', 24 * 7 - 3),
       { h: 24 * 6, by: 'u-jung', command: { event: 'runWork' } },
       { h: 24 * 6 - 1, ai: true },
-      { h: 24 * 5, by: 'u-jung', command: { event: 'approveMerge' } },
-      { h: 24 * 3, by: 'u-lee', command: { event: 'confirmResult', checks: passAll(1) } },
-      { h: 24 * 2, by: 'u-jung', release: 3 },
+      tested('u-jung', 24 * 5),
+      { h: 24 * 3, by: 'u-lee', command: { event: 'confirmResult' } },
+      { h: 24 * 3, ai: true },
     ],
   },
   /* 1021 */ {
@@ -492,7 +487,7 @@ const SCENARIOS: Scenario[] = [
       approve('u-kim', 24 * 5 - 3),
       { h: 24 * 4, by: 'u-choi', command: { event: 'runWork' } },
       { h: 24 * 4 - 1, ai: true },
-      { h: 24 * 2, by: 'u-choi', command: { event: 'approveMerge' } },
+      tested('u-choi', 24 * 2),
     ],
   },
   /* 1022 */ {
@@ -518,18 +513,8 @@ const SCENARIOS: Scenario[] = [
       approve('u-lee', 24 * 4 - 5),
       { h: 24 * 3, by: 'u-jung', command: { event: 'runWork' } },
       { h: 24 * 3 - 1, ai: true },
-      { h: 24 * 2, by: 'u-jung', command: { event: 'approveMerge' } },
-      {
-        h: 24,
-        by: 'u-lee',
-        command: {
-          event: 'reportIssue',
-          checks: [
-            { criterionId: 'c1', result: 'passed' },
-            { criterionId: 'c2', result: 'failed', note: c.issueNote! },
-          ],
-        },
-      },
+      tested('u-jung', 24 * 2),
+      { h: 24, by: 'u-lee', command: { event: 'reportIssue', note: c.issueNote! } },
     ],
   },
   /* 1024: the showcase work-detail screen (MR !57, 128 tests) */ {
@@ -599,7 +584,7 @@ const SCENARIOS: Scenario[] = [
       approve('u-kim', 29),
       { h: 28, by: 'u-choi', command: { event: 'runWork' } },
       { h: 27.9, ai: true },
-      { h: 26, by: 'u-choi', command: { event: 'approveMerge' } },
+      tested('u-choi', 26),
     ],
   },
 ]
@@ -1158,11 +1143,6 @@ export function buildSeedState(now: Date, opts: EngineOptions, lang: ServerLangu
   const runStep = (id: number, step: Step): void => {
     const t = at(step.h)
     if ('ai' in step) return finishAi(id, t)
-    if ('release' in step) {
-      const date = typeof step.release === 'number' ? addDays(today, step.release) : step.release
-      engine.updateRelease(user(step.by), id, { scheduledDate: date }, t)
-      return
-    }
     // Without a scope check (configuration, or nothing to confirm) the step does not apply.
     const status = state.requests.find((r) => r.id === id)!.status
     if (step.command.event === 'approveScope' && status !== 'scope_check') return
@@ -1171,12 +1151,19 @@ export function buildSeedState(now: Date, opts: EngineOptions, lang: ServerLangu
 
   /**
    * Scenarios leave out what a person would pick on screen: every assumption is
-   * confirmed and every scope question gets the AI's suggestion (or the first option).
+   * confirmed, every criterion passes the developer's test, and every scope question
+   * gets the AI's suggestion (or the first option).
    */
   const withDefaults = (id: number, command: TransitionCommand): TransitionCommand => {
     const req = state.requests.find((r) => r.id === id)!
     if (command.event === 'runWork' && !command.checkedAssumptions) {
       return { ...command, checkedAssumptions: (req.report?.assumptions ?? []).map((a) => a.id) }
+    }
+    if (command.event === 'approveWork' && !command.checks.length) {
+      return {
+        ...command,
+        checks: req.acceptanceCriteria.map((c) => ({ criterionId: c.id, result: 'passed' as const })),
+      }
     }
     if (command.event === 'approveScope' && !command.choices.length) {
       const questions = req.scope?.proposal.questions ?? []
@@ -1208,7 +1195,7 @@ export function buildSeedState(now: Date, opts: EngineOptions, lang: ServerLangu
       lang,
     )
     const dev = state.projects.find((p) => p.id === projectId)!.ownerIds[0]!
-    for (const step of shipped(dev, req.requesterId, filed, 1, 2 + (i % 4))) runStep(req.id, step)
+    for (const step of shipped(dev, req.requesterId, filed, 2 + (i % 4))) runStep(req.id, step)
   })
 
   state.nextRequestId = 1012

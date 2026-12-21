@@ -197,9 +197,9 @@ export default function DashboardPage() {
                 <CardHeader>
                   <CardTitle>{t('dashboard.upcoming')}</CardTitle>
                 </CardHeader>
-                {data.upcomingReleases.length ? (
+                {data.dueSoon.length ? (
                   <ul className="flex flex-col gap-2 text-sm">
-                    {data.upcomingReleases.map((r) => (
+                    {data.dueSoon.map((r) => (
                       <li key={`${r.date}-${r.projectId}`} className="flex items-center gap-2">
                         <CalendarDays className="size-4 shrink-0 text-ink-400" aria-hidden />
                         <span className="font-semibold">{formatDate(r.date)}</span>

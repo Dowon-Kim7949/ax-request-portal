@@ -6,7 +6,7 @@ tags:
 status: verified
 doc_type: domain
 project: ax-request-portal
-last_updated: 2026-11-19
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -27,28 +27,27 @@ evidence:
   - src/lib/time-zone.ts#symbol:hqToday
   - src/components/ui/date-time.tsx#symbol:HqCalendarNote
   - src/mocks/engine.ts#symbol:businessDate
-  - src/mocks/copy.ts#symbol:readableDate
-  - src/domain/lifecycle.ts#symbol:releaseDateMissing
+  - src/mocks/engine.ts#symbol:releases
 related:
   - docs/llm-wiki/domains/12_work.md
   - docs/llm-wiki/domains/04_detail.md
 visibility: public
 contains_sensitive_info: false
 reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-21
 ---
 
 # Release Schedule
 
 ## Responsibility
 
-A read-only calendar of scheduled releases at `/schedule` (`schedule:view`, held by every default role), shown as a list of dates or, on a tablet or a desktop, a month at a time. Dates are set by the responsible developer in the release panel on the request page ([Work](12_work.md)).
+A read-only calendar at `/schedule` (`schedule:view`, held by every default role), shown as a list of dates or, on a tablet or a desktop, a month at a time. Nobody schedules a release: a request goes live when its requester confirms the result and the backend merges its merge request. So the calendar shows each released request on the day it went live, and each open request on the day its requester wants it by (`desiredDate`).
 
-The schedule is company-wide on purpose: every viewer sees every request with a release date except cancelled and rejected ones, as the contract states for `GET /releases`. Each listed request carries `canOpen`, whether the viewer may open its page (`canRead` in the mock: their own, one they develop, or `request:read:all`); someone else's request is listed without a link, so it never leads to a "not found" page.
+The schedule is company-wide on purpose: every viewer sees every request that went live or has a wanted-by date, except cancelled and rejected ones, as the contract states for `GET /releases`. Each listed request carries `canOpen`, whether the viewer may open its page (`canRead` in the mock: their own, one they develop, or `request:read:all`); someone else's request is listed without a link, so it never leads to a "not found" page.
 
 ## Behaviour
 
-- Release dates are days on the head-office business calendar ([Glossary](../GLOSSARY.md)): a scheduled date is a date-only value, and a release that happened is grouped by the day its `releasedAt` falls on at the head office (`businessDate` in the mock engine). "Today" is therefore `hqToday()`, not the device's date.
+- Dates are days on the head-office business calendar ([Glossary](../GLOSSARY.md)): a wanted-by date is a date-only value, and a release that happened is grouped by the day its `releasedAt` falls on at the head office (`businessDate` in the mock engine). A done request without `releasedAt` is left out. "Today" is therefore `hqToday()`, not the device's date.
 - A project filter (`Segmented`) is local state, not in the URL, and applies to both views.
 - A viewer whose clock differs from the head office's sees `HqCalendarNote` ("dates follow head-office time") under the title.
 - Dates are `YYYY-MM-DD` strings compared lexicographically and formatted without any time-zone shift.
@@ -60,14 +59,13 @@ The schedule is company-wide on purpose: every viewer sees every request with a 
 - **List** (default): loads releases from 45 days before to 90 days after the head office's today and groups them by date into "this week" (today to +6 days), "later" and "past" (newest first). Empty sections are hidden. Each date lists its projects and requests with status badges, as links to `/requests/:id` where the viewer may open the request (`canOpen`) and as plain rows otherwise; today is badged. Past dates are told apart by a muted background and a grey date, not by fading (reduced opacity breaks text contrast).
 - **Month**: `?month=YYYY-MM` picks the month (any month, past or future); a missing or malformed value (`isMonth`) means the head office's current month, and stepping back to it drops the parameter. Previous / next month buttons and a "This month" button (disabled on the current month) replace the history entry like the switch. The month name beside the arrows is a polite live region. "No releases this month." sits on the same line, after "This month", in a `role="status"` region that is always present, so the line is announced when it appears.
 - The month grid (`monthWeeks`) runs Sunday to Saturday over every week that holds a day of the month: four to six weeks, padded with the neighbouring months' days, whose releases also show. It loads exactly that range from `GET /releases`.
-- Each day cell shows the day number (the month's name on the 1st), today in a filled circle, past days on the muted tint and the neighbouring months' numbers in grey. Releases are chips, links to `/requests/:id` when `canOpen` and plain otherwise: the project's icon and the title (truncated, full title as a tooltip), a check mark once `done`; done chips are neutral, scheduled ones brand-tinted. A day with more than three releases shows two and an "N more" button (`aria-expanded`) that unfolds the rest in place.
+- Each day cell shows the day number (the month's name on the 1st), today in a filled circle, past days on the muted tint and the neighbouring months' numbers in grey. Releases are chips, links to `/requests/:id` when `canOpen` and plain otherwise: the project's icon and the title (truncated, full title as a tooltip), a check mark once `done`; done chips are neutral, open ones brand-tinted. A day with more than three releases shows two and an "N more" button (`aria-expanded`) that unfolds the rest in place.
 - While another month's (or the list's) data stands in during a load, the table is `aria-busy` and the "No releases this month." line is withheld, so an empty month is never claimed early.
 
 ## Rules that feed the calendar
 
-- Moving a request from `release_scheduled` to `done` (`markReleased`) needs a saved scheduled date (guard `releaseUnscheduled`, `releaseDateMissing`); the release panel's button stays disabled until then ([Work](12_work.md)).
-- The mock refuses a new scheduled date earlier than the head office's today: `400 bad_request` `releaseDateInPast`, whose message names that today. Sending the date already set is accepted.
-- Server texts about a date — the `releaseDateSet` notification body and the `releaseDateInPast` error — write it with `readableDate` per language ("11월 5일 (목)", "Thu, Nov 5"), not as raw `YYYY-MM-DD`.
+- `releasedAt` is set by the system event `released`, when the backend has merged the merge request after the requester's `confirmResult` ([Domain Overview](00_overview.md)). A failed merge (`releaseFailed`) sets nothing, so the request stays on its wanted-by date.
+- The wanted-by date is the requester's (`desiredDate`, written in the wizard); an open request past it counts as delayed on the dashboard.
 
 ## Layout
 
@@ -85,8 +83,7 @@ The schedule is company-wide on purpose: every viewer sees every request with a 
 - `src/features/schedule/schedule-page.test.tsx`, `src/features/schedule/month-grid.test.ts`, `e2e/schedule.spec.ts` — month view on the head-office day, switching and stepping in the URL, the phone fallback, the folded busy day, the grid's weeks.
 - `src/api/queries.ts#symbol:useReleases` — query.
 - `src/lib/time-zone.ts#symbol:hqToday`, `src/components/ui/date-time.tsx#symbol:HqCalendarNote` — head-office today and the calendar note.
-- `src/mocks/engine.ts#symbol:businessDate`, `src/domain/lifecycle.ts#symbol:releaseDateMissing` — business days in the mock; the release guard.
-- `src/mocks/copy.ts#symbol:readableDate` — dates in server texts.
+- `src/mocks/engine.ts#symbol:businessDate`, `src/mocks/engine.ts#symbol:releases` — business days in the mock; which date each request sits on.
 
 ## Open Questions
 

@@ -6,7 +6,7 @@ tags:
 status: verified
 doc_type: domain
 project: ax-request-portal
-last_updated: 2026-11-19
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -29,7 +29,7 @@ related:
 visibility: public
 contains_sensitive_info: false
 reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-21
 ---
 
 # Executive Dashboard
@@ -42,14 +42,14 @@ A monthly overview at `/dashboard` for whoever holds `dashboard:view` — by def
 
 - Month navigation (`MonthStepper`); "next month" is disabled at the current month. Months are head-office calendar months, and the current one is taken from `hqToday()`. A viewer on another clock sees `HqCalendarNote` next to the stepper.
 - Four tiles: received, in progress, done, AI cost.
-- Per-project bars of done and in-progress requests, releases scheduled this week, and an attention list (requests waiting for information, delayed requests with links).
+- Per-project bars of done and in-progress requests, open requests wanted within the week (`dueSoon`: their desired date in the next seven days), and an attention list (requests waiting for information, delayed requests with links).
 
 ## Metric definitions
 
 Every date in the totals is a day on the head-office business calendar ([Glossary](../GLOSSARY.md)): the mock files a request or a release under the day its timestamp falls on at the head office (`dateOf` / `businessDate`), so a request filed between 00:00 and 09:00 in Korea counts in that day and month, not the previous one by UTC.
 
 - **Received** compares like with like: for the current month it is compared with the same number of days of the previous month (up to today's day of month); for a past month, with the whole previous month. The tile shows the signed difference.
-- **In progress** and **delayed** are "now" values and do not depend on the selected month (`isDelayed` decides delay). **Done** counts releases in the month. Average lead time is omitted when nothing was done.
+- **In progress** and **delayed** are "now" values and do not depend on the selected month (`isDelayed` decides delay: open, not `releasing`, and past the desired date). **Done** counts requests that went live in the month. Average lead time is omitted when nothing was done.
 - **AI cost** is the month's spending as a share of the monthly budget; the tile and its meter turn to the warning tone at the budget's alert threshold (`aiAlertThresholdPct`, the same `alertThresholdPct` the budget screen uses).
 
 ## Charts
@@ -58,12 +58,12 @@ Bars are plain CSS, no chart library: done uses `brand-600`, in progress `ai-500
 
 ## Layout
 
-- A `fit` route ([Frontend Profile](../profiles/frontend.md)): on a big screen the title, the month stepper and the four tiles stay in place; the per-project panel and the side panels (upcoming releases, what needs attention) each scroll on their own (`PageColumns`). While another month loads, the tiles and the panels both dim and are `aria-busy`.
+- A `fit` route ([Frontend Profile](../profiles/frontend.md)): on a big screen the title, the month stepper and the four tiles stay in place; the per-project panel and the side panels (wanted this week, what needs attention) each scroll on their own (`PageColumns`). While another month loads, the tiles and the panels both dim and are `aria-busy`.
 
 ## API Services
 
 - `useDashboard(month)` → `GET /dashboard/summary?month=YYYY-MM` → `DashboardSummary`. Keeps the previous month visible while the next one loads (`opacity-60`, `aria-busy`). A month outside `01`–`12` is a 400 (`YearMonth`). The server checks `dashboard:view`. Invalidated by every request change (`onRequestChanged`) and by budget updates.
-- A failed first load shows `LoadFailed` with a retry; a failed refresh keeps the month on screen with a `RefreshFailed` line. Project names in the release list come from `useDirectory().projectName` (the id when the list is missing).
+- A failed first load shows `LoadFailed` with a retry; a failed refresh keeps the month on screen with a `RefreshFailed` line. Project names in the "wanted this week" list come from `useDirectory().projectName` (the id when the list is missing).
 
 ## Evidence
 

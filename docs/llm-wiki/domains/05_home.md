@@ -6,7 +6,7 @@ tags:
 status: verified
 doc_type: domain
 project: ax-request-portal
-last_updated: 2026-11-19
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -31,7 +31,7 @@ related:
 visibility: public
 contains_sensitive_info: false
 reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-21
 ---
 
 # Home
@@ -62,7 +62,7 @@ Developers and admins therefore never see the requester section.
 
 ## API Services
 
-- `useRequests({ scope: 'mine' })` and `useRequests({ scope: 'assigned' })` → `GET /requests?scope=…` → `WorkRequestSummary[]`. Lists poll every 4 s while any request is in a live status (`submitted`, `reporting`, `in_progress`).
+- `useRequests({ scope: 'mine' })` and `useRequests({ scope: 'assigned' })` → `GET /requests?scope=…` → `WorkRequestSummary[]`. Lists poll every 4 s while any request is in a live status (`submitted`, `reporting`, `in_progress`, `releasing`).
 - `useDirectory` → `GET /users`, `GET /projects` for names and project icons.
 - `useDrafts` → `GET /drafts` → `SavedDraftSummary[]` for the saved drafts, merged with this device's; deleting a draft is the one change made from home (`useDiscardDraft`, [Request Wizard](11_wizard.md)).
 - Loading shows skeletons.

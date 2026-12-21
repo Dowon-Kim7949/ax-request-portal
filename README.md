@@ -6,28 +6,29 @@
 
 **English** · [한국어](README.ko.md)
 
-A responsive React template for an **AI-assisted work request portal**. People who don't write code (planning, sales, management) file structured requests. An AI checks whether each request can be done, a developer decides, the AI does the work up to a merge request, and people verify and release it.
+A responsive React template for an **AI-assisted work request portal**. People who don't write code (planning, sales, management) file structured requests. An AI checks whether each request can be done, a developer decides, the AI does the work up to a merge request, the developer tests it on a preview, and the requester's confirmation puts it live.
 
 > **AI executes, people decide.** The AI never merges, never approves its own wiki edits, and never moves a request past a human checkpoint.
 
 **[Live demo](https://dowon-kim7949.github.io/ax-request-portal/)**: runs entirely in your browser against a mock API. Sign in with one tap as requester, executive, developer, admin or operator (password `demo`). Use "reset demo data" in the account menu to start over. The demo speaks English or Korean (it follows your browser; switch on the sign-in screen or in Settings) and has light and dark themes.
 
-|                                 Requester (phone)                                  |                                           Wizard (phone)                                            |                                           QA checklist (phone)                                           |
-| :--------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------------------: |
-| <img src="docs/images/phone-home.png" width="230" alt="Requester home on a phone"> | <img src="docs/images/phone-wizard.png" width="230" alt="Request wizard, acceptance criteria step"> | <img src="docs/images/phone-verify.png" width="230" alt="Checking a result against acceptance criteria"> |
+|                                 Requester (phone)                                  |                                           Wizard (phone)                                            |                                         QA checklist (phone)                                          |
+| :--------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------------: | :---------------------------------------------------------------------------------------------------: |
+| <img src="docs/images/phone-home.png" width="230" alt="Requester home on a phone"> | <img src="docs/images/phone-wizard.png" width="230" alt="Request wizard, acceptance criteria step"> | <img src="docs/images/phone-verify.png" width="230" alt="Confirming the result the developer tested"> |
 
-|                                           Developer review (desktop)                                           |                             Executive dashboard (tablet)                              |
-| :------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------: |
-| <img src="docs/images/desktop-review.png" width="520" alt="Developer reviewing AI work and the merge request"> | <img src="docs/images/tablet-dashboard.png" width="300" alt="Company-wide dashboard"> |
+|                                              Developer review (desktop)                                              |                             Executive dashboard (tablet)                              |
+| :------------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------: |
+| <img src="docs/images/desktop-review.png" width="520" alt="Developer testing the AI's merge request on its preview"> | <img src="docs/images/tablet-dashboard.png" width="300" alt="Company-wide dashboard"> |
 
-|                                     Dark mode (phone)                                     |                                       English (phone)                                       |
-| :---------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------: |
-| <img src="docs/images/phone-home-dark.png" width="230" alt="Requester home in dark mode"> | <img src="docs/images/phone-verify-en.png" width="230" alt="Checking a result, in English"> |
+|                                     Dark mode (phone)                                     |                                        English (phone)                                        |
+| :---------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------: |
+| <img src="docs/images/phone-home-dark.png" width="230" alt="Requester home in dark mode"> | <img src="docs/images/phone-verify-en.png" width="230" alt="Confirming a result, in English"> |
 
 ## What's inside
 
 - **Every screen works on phones, tablets and desktops.** One permission-driven nav table renders a tab bar on phones, an icon rail on tablets and a sidebar on desktops. The e2e suite runs every flow on all three, plus a 320 px phone and a landscape tablet.
 - **A request lifecycle you can trust.** One transition table decides who can move a request where. The UI shows buttons from it, the mock API enforces it, and a backend can port it as-is.
+- **Three human steps.** The developer approves the AI's work, then tests the merge request's preview against each acceptance criterion; the requester confirms the result, and the backend merges the merge request, which deploys it. Nobody schedules a release. On a developer's own request, the approval is the confirmation.
 - **One API contract, three consumers.** `src/api/contract.ts` produces the typed client, the mock API handlers and [`docs/openapi.json`](docs/openapi.json). The client validates every response, so a drifting backend fails loudly.
 - **Works with no backend.** An in-browser mock API (MSW) with fictional demo data and a simulated AI that writes reports and opens merge requests in seconds. Progress survives reloads.
 - **Drafts that follow the person.** The request wizard keeps what is typed on the device at once and saves it to the account a second later, so a request half-written on a phone continues on a laptop, after a reload or without a connection. Saved drafts are listed on the home screen and under My requests. A version saved elsewhere in the meantime is never overwritten silently: the wizard asks which one to keep. Signing out asks before deleting drafts that never reached the account.
@@ -51,28 +52,31 @@ stateDiagram-v2
   info_needed --> rejected
   in_progress --> code_review: AI opens MR
   code_review --> in_progress: revision requested
-  code_review --> verification: developer approves
-  verification --> changes_requested: requester reports a failed criterion
+  code_review --> verification: developer tested every criterion
+  verification --> changes_requested: requester reports a problem
   changes_requested --> in_progress
-  verification --> release_scheduled: every criterion passed
-  release_scheduled --> done: released
+  verification --> releasing: requester confirms
+  releasing --> done: backend merged the MR
+  releasing --> changes_requested: merge failed
   submitted --> cancelled
   reporting --> cancelled
   review --> cancelled
   info_needed --> cancelled
 ```
 
-The table lives in [`src/domain/lifecycle.ts`](src/domain/lifecycle.ts). Unit tests check that every status is reachable, no open status is a dead end, and only the right person can fire each event. AI and system events are never accepted from clients.
+The table lives in [`src/domain/lifecycle.ts`](src/domain/lifecycle.ts). Unit tests check that every status is reachable, no open status is a dead end, and only the right person can fire each event. AI and system events are never accepted from clients; the merge is a system event the backend applies after the requester's confirmation, and it goes through only while the merge request's head is the commit the developer tested.
+
+An optional scope check (`workflow.scopeCheck` in [`src/config/app.config.ts`](src/config/app.config.ts), off by default) adds a step before the developer: the requester confirms the AI's reading of the request (`reporting → scope_check → review`).
 
 ## Roles
 
-| Role      | Can                                                                                                                                                                  |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Requester | File requests through a one-question-per-screen wizard, answer the developer's questions, check the result against the acceptance criteria, see the release schedule |
-| Executive | Everything a requester can, plus the company-wide dashboard                                                                                                          |
-| Developer | Read the AI's feasibility report, run the AI, ask or reject, review the AI's merge request, record regression checks, schedule and mark releases                     |
-| Admin     | Projects (repository, wiki, owners, screens), users and roles                                                                                                        |
-| Operator  | Runs the service's AI: provider keys, model per task and project, prices and exchange rate, AI budget, usage dashboard                                               |
+| Role      | Can                                                                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Requester | File requests through a one-question-per-screen wizard, answer the developer's questions, confirm the tested result (which puts it live), see the release schedule |
+| Executive | Everything a requester can, plus the company-wide dashboard                                                                                                        |
+| Developer | Read the AI's feasibility report, run the AI, ask or reject, test the AI's merge request on its preview, record regression checks                                  |
+| Admin     | Projects (repository, wiki, owners, screens), users and roles                                                                                                      |
+| Operator  | Runs the service's AI: provider keys, model per task and project, prices and exchange rate, AI budget, usage dashboard                                             |
 
 Roles are permission sets in [`src/domain/roles.ts`](src/domain/roles.ts). To drop the executive role, remove it from `enabledRoles` in the config and give `dashboard:view` to someone else. Operator accounts are created by the service (database, seed or an identity-provider group), never by an admin; the demo has one (`operator@example.com`).
 
@@ -136,7 +140,7 @@ Set at build time, in the environment or in `.env.local` (copy [`.env.example`](
 
 1. Implement the endpoints in [`docs/openapi.json`](docs/openapi.json). Requests carry `Authorization: Bearer <token>` from `POST /auth/login`. People added in the app have no password yet: `POST /users/{id}/setup-link` makes a one-time link that the admin passes on, and `POST /auth/setup` sets the password from it and signs the person in. Errors use the `ApiError` body (`code`, `message`, optional `issues`). A transition that doesn't fit the current status is a `409`. Saved drafts (`/drafts`) belong to the person who wrote them: an update over an old `baseVersion` is `409 conflict`, a create beyond `drafts.maxPerAccount` in [`src/config/app.config.ts`](src/config/app.config.ts) is `409 limit_reached`, and a request created with a `draftId` deletes that draft. Requests also carry `Accept-Language`: write error messages, notifications and AI text in that language.
 2. Apply the same visibility rules as the mock API. A person may open a request they filed, one they develop, or any with `request:read:all`; any other id is a `404`. The release schedule (`GET /releases`) is company-wide, but each listed request carries `canOpen` by that same rule, and the screen links only those. My requests searches with `q` (a title substring or an exact `#id`), so search on the server. List in `notifications.channels` (in [`src/config/app.config.ts`](src/config/app.config.ts)) only the channels your backend sends besides in-app; the settings screen offers a switch for each listed one.
-3. Enforce the lifecycle on the server. [`src/domain/lifecycle.ts`](src/domain/lifecycle.ts) and [`src/domain/report.ts`](src/domain/report.ts) are plain TypeScript with no browser dependency. Port them or import them. [`docs/lifecycle.json`](docs/lifecycle.json) has the lifecycle's table as data (statuses, transitions, who sends each event, which guard belongs to which event, turns and stages), to test a port against.
+3. Enforce the lifecycle on the server. [`src/domain/lifecycle.ts`](src/domain/lifecycle.ts) and [`src/domain/report.ts`](src/domain/report.ts) are plain TypeScript with no browser dependency. Port them or import them. [`docs/lifecycle.json`](docs/lifecycle.json) has the lifecycle's table as data (statuses, transitions, who sends each event, which guard belongs to which event, the event a developer's own request chains, turns and stages), to test a port against. Merge the merge request when the requester confirms (`releasing`), only while its head is `release.approvedSha`, then apply `released`; on failure apply `releaseFailed` with the reason as the note. Fill `work.preview.url` from the project's `repository.previewUrl`.
 4. Run the two AI jobs server-side: the feasibility report (read-only access to the code and wiki) and the work run (branch → tests → merge request). Both start from the project's `repository.branch`, or the repository's default branch when it names none, and the merge request goes into that branch. `GET /repositories/branches` reads a repository's branches from its host for the project form; when the server cannot reach the repository, answer `404` and the form lets the admin type the name. The UI polls a request while its status is `submitted`, `reporting` or `in_progress`.
 5. Build against it:
 

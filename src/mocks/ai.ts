@@ -340,6 +340,18 @@ function previewImage(title: string, criteria: string[], badge: string): string 
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
+/** A commit id for the demo: hex, stable for the same request and label. */
+export function fakeSha(id: number, label: string): string {
+  let h = 0x811c9dc5
+  for (const ch of `${id}:${label}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0
+  return `${h.toString(16).padStart(8, '0')}${id.toString(16).padStart(8, '0')}`
+}
+
+/** The project's preview URL for one pull request: {pr} and {branch} filled in. */
+export function previewUrlFor(template: string, pr: number, branch: string): string {
+  return template.replaceAll('{pr}', String(pr)).replaceAll('{branch}', encodeURIComponent(branch))
+}
+
 export function finishWork(
   req: WorkRequest,
   project: Project,
@@ -375,6 +387,7 @@ export function finishWork(
       filesChanged: 2 + criteria + targets,
       additions: 20 + 30 * criteria,
       deletions: 4 * criteria,
+      headSha: fakeSha(req.id, `run-${prev.attempt}`),
     },
     tests: {
       existingPassed: failed ? existingTotal - 1 : existingTotal,
@@ -384,12 +397,17 @@ export function finishWork(
     },
     wikiChanges: { docs: wikiDocs.slice(0, 1), pendingReview: true },
     summary: summaryParts.join(' '),
-    // A real pipeline deploys the branch and captures the changed screens; no AI involved.
+    // The repository's CI deploys the pull request to its preview URL and captures the
+    // changed screens; no AI involved.
     ...(failed
       ? {}
       : {
           preview: {
-            url: `https://preview.example.com/ax-request-${req.id}/`,
+            url: previewUrlFor(
+              project.repository.previewUrl ?? 'https://preview.example.com/pr-{pr}/',
+              number,
+              prev.branch,
+            ),
             screenshots: [
               {
                 id: `shot-${req.id}-${prev.attempt}`,

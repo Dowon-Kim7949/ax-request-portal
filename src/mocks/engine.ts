@@ -11,7 +11,6 @@ import type {
   AiSettingsInput,
   ApiErrorBody,
   DraftContent,
-  PreviewFeedbackInput,
   ProjectInput,
   RegressionQueue,
   RepositoryBranches,
@@ -51,6 +50,8 @@ import {
   isAuthorized,
   isTerminal,
   LifecycleError,
+  SELF_CONFIRM,
+  selfConfirms,
   type AnyCommand,
   type GuardName,
   type TransitionCommand,
@@ -78,16 +79,30 @@ import type {
 import { precheckDraft } from '../domain/precheck'
 import { hasPermission, type Permission, type RolePermissions } from '../domain/roles'
 import { addCalendarDays, dateInTimeZone, hqTimeZone } from '../lib/time-zone'
-import { finishWork, generateReport, generateScope, phaseAt, simulateUsage, type UsageShape } from './ai'
+import {
+  fakeSha,
+  finishWork,
+  generateReport,
+  generateScope,
+  phaseAt,
+  simulateUsage,
+  type UsageShape,
+} from './ai'
 import { demoBranches } from './branches'
-import { renderNotification, type ErrorKey, type NotificationKey, type ServerLanguage } from './copy'
+import {
+  mergeRefusal,
+  renderNotification,
+  type ErrorKey,
+  type NotificationKey,
+  type ServerLanguage,
+} from './copy'
 
 /* ------------------------------------------------------------------ */
 /* State                                                               */
 /* ------------------------------------------------------------------ */
 
 /** Bump when the stored shape changes: older demo data is discarded and reseeded. */
-export const STATE_VERSION = 9
+export const STATE_VERSION = 10
 
 /** How long a setup link works. The reference server's default is the same. */
 export const SETUP_LINK_HOURS = 72
@@ -190,8 +205,10 @@ export interface MockState {
 export interface EngineOptions {
   reportSeconds: number
   workSeconds: number
+  /** Seconds the simulated merge takes once the requester confirms (default 3) */
+  mergeSeconds?: number
   rolePermissions: RolePermissions
-  /** Ask the requester to confirm the AI's reading before a developer reviews it (default on) */
+  /** Ask the requester to confirm the AI's reading before a developer reviews it (default off) */
   scopeCheck?: boolean
   /**
    * The business calendar: "today" for desired and release dates, delays, and
@@ -238,11 +255,9 @@ const DAY = 86_400_000
 
 const GUARD_ERRORS: Record<GuardName, ErrorKey> = {
   criteriaAllPassed: 'needAllPassed',
-  criteriaOneFailed: 'needOneFailed',
   assumptionsUnchecked: 'assumptionsUnchecked',
   scopeUnanswered: 'scopeUnanswered',
   scopeRevisionsUsed: 'scopeRevisionsUsed',
-  releaseUnscheduled: 'releaseUnscheduled',
 }
 
 /**
@@ -492,20 +507,22 @@ export class MockEngine {
         break
       case 'code_review':
         send(devs, 'workFinished', {}, true)
-        // Optional for the requester, so not "your turn".
-        if (req.work?.preview) send(requester, 'previewReady', { title: req.title }, false)
         break
       case 'verification':
-        send(requester, 'pleaseCheck', { count: req.acceptanceCriteria.length }, true)
+        send(requester, 'pleaseCheck', { title: req.title }, true)
         break
       case 'changes_requested':
-        send(devs, 'issueReported', { title: req.title }, true)
-        break
-      case 'release_scheduled':
-        send(devs, 'scheduleRelease', {}, true)
+        if (last === 'releaseFailed') {
+          send(devs, 'releaseFailed', { reason: req.timeline.at(-1)?.note ?? req.title }, true)
+        } else {
+          send(devs, 'issueReported', { title: req.title }, true)
+        }
         break
       case 'done':
-        send(requester, 'released', { title: req.title }, false)
+        send([...new Set([...requester, ...devs])], 'released', { title: req.title }, false)
+        break
+      case 'releasing':
+        // The merge runs on its own; the next notice is "live" or "it failed".
         break
       case 'cancelled':
         send(devs, 'cancelled', { title: req.title }, false)
@@ -573,7 +590,7 @@ export class MockEngine {
       const report = { ...generateReport(req, project, at, lang), generatedBy: selection }
       // Nothing to confirm when the AI cannot or need not do the work: a developer takes over.
       const confirm =
-        this.opts.scopeCheck !== false && (report.verdict === 'feasible' || report.verdict === 'conditional')
+        this.opts.scopeCheck === true && (report.verdict === 'feasible' || report.verdict === 'conditional')
       const scope = confirm ? { proposal: generateScope(req, project, report, lang) } : undefined
       req = this.apply(
         { ...req, report, scope },
@@ -613,6 +630,25 @@ export class MockEngine {
       this.notifyStatus(req, at)
       return true
     }
+
+    if (req.status === 'releasing') {
+      // A real backend merges the pull request, which deploys it; no AI involved.
+      const done = this.enteredAt(req, 'releasing') + (this.opts.mergeSeconds ?? 3) * 1000
+      if (now.getTime() < done) return false
+      const at = new Date(done)
+      const head = req.work?.mergeRequest?.headSha
+      const approved = req.release?.approvedSha
+      if (!head || !approved || head !== approved) {
+        const note = mergeRefusal(lang, head ? 'moved' : 'missing')
+        req = this.apply(req, { event: 'releaseFailed', note }, { type: 'system' }, at)
+      } else {
+        req = this.apply(req, { event: 'released' }, { type: 'system' }, at)
+        req = { ...req, release: { ...req.release, commit: fakeSha(req.id, 'merge') } }
+      }
+      this.replace(req)
+      this.notifyStatus(req, at)
+      return true
+    }
     return false
   }
 
@@ -620,7 +656,7 @@ export class MockEngine {
   tick(now: Date, lang: ServerLanguage): boolean {
     let changed = false
     for (const req of [...this.state.requests]) {
-      if (req.status === 'reporting' || req.status === 'in_progress') {
+      if (req.status === 'reporting' || req.status === 'in_progress' || req.status === 'releasing') {
         changed = this.advanceRequest(req.id, now, lang) || changed
       }
     }
@@ -764,6 +800,10 @@ export class MockEngine {
       if (!next.assigneeId) next = { ...next, assigneeId: user.id }
       if (next.work) next = { ...next, work: { ...next.work, agent: this.agentFor(next.projectId) } }
     }
+    if (command.event === SELF_CONFIRM.after && selfConfirms(next, user.id)) {
+      // Nobody else to ask: the developer's own approval confirms the result too.
+      next = this.apply(next, { event: SELF_CONFIRM.then }, { type: 'user', userId: user.id }, now)
+    }
     this.replace(next)
     this.notifyStatus(next, now, user.id)
     return next
@@ -812,14 +852,13 @@ export class MockEngine {
         ...(r.desiredDate ? { desiredDate: r.desiredDate } : {}),
         ...(r.report ? { verdict: r.report.verdict } : {}),
         ...(r.work ? { workPhase: r.work.phase } : {}),
-        ...(r.release?.scheduledDate ? { scheduledDate: r.release.scheduledDate } : {}),
       }))
   }
 
   saveVerification(user: User, id: number, checks: WorkRequest['verification'], now: Date): WorkRequest {
     const req = this.getRequest(user, id)
-    if (req.requesterId !== user.id) throw new HttpError(403, 'forbidden', 'requesterOnlyVerify')
-    if (req.status !== 'verification') throw new HttpError(409, 'invalid_transition', 'notInVerification')
+    if (!this.isResponsible(user, req)) throw new HttpError(403, 'forbidden', 'developerOnlyTest')
+    if (req.status !== 'code_review') throw new HttpError(409, 'invalid_transition', 'notTesting')
     const byId = new Map(checks.map((c) => [c.criterionId, c]))
     return this.replace({
       ...req,
@@ -828,45 +867,6 @@ export class MockEngine {
         (c) => byId.get(c.id) ?? { criterionId: c.id, result: 'pending' },
       ),
     })
-  }
-
-  /** Advisory: recorded on the run and sent to the developers; the status does not change. */
-  previewFeedback(user: User, id: number, input: PreviewFeedbackInput, now: Date): WorkRequest {
-    const req = this.getRequest(user, id)
-    if (req.requesterId !== user.id) throw new HttpError(403, 'forbidden', 'requesterOnlyPreview')
-    if (req.status !== 'code_review' || !req.work?.preview) {
-      throw new HttpError(409, 'invalid_transition', 'noPreviewNow')
-    }
-    const at = now.toISOString()
-    const note = input.note?.trim()
-    const next = this.replace({
-      ...req,
-      updatedAt: at,
-      work: {
-        ...req.work,
-        previewFeedback: { at, by: user.id, verdict: input.verdict, ...(note ? { note } : {}) },
-      },
-      timeline: [
-        ...req.timeline,
-        {
-          id: this.newId('tl'),
-          at,
-          actor: { type: 'user', userId: user.id },
-          event: `preview_${input.verdict}`,
-          ...(note ? { note } : {}),
-        },
-      ],
-    })
-    this.notify(
-      this.responsibleDevelopers(req),
-      input.verdict === 'needs_change' ? 'previewChange' : 'previewGood',
-      { title: req.title, note: note ?? '' },
-      req.id,
-      input.verdict === 'needs_change',
-      now,
-      user.id,
-    )
-    return next
   }
 
   updateRegression(
@@ -884,57 +884,6 @@ export class MockEngine {
       updatedAt: now.toISOString(),
       regression: req.regression.map((r) => ({ ...r, result: byId.get(r.id) ?? r.result })),
     })
-  }
-
-  updateRelease(
-    user: User,
-    id: number,
-    input: { scheduledDate?: string; note?: string },
-    now: Date,
-  ): WorkRequest {
-    const req = this.getRequest(user, id)
-    if (!this.isResponsible(user, req)) throw new HttpError(403, 'forbidden', 'developerOnlySchedule')
-    if (!['code_review', 'verification', 'changes_requested', 'release_scheduled'].includes(req.status)) {
-      throw new HttpError(409, 'invalid_transition', 'cannotScheduleNow')
-    }
-    // A new date cannot be in the past on the business calendar. Re-sending the
-    // date already set (only the note changes) stays possible after it has passed.
-    const today = this.today(now)
-    if (
-      input.scheduledDate &&
-      input.scheduledDate !== req.release?.scheduledDate &&
-      input.scheduledDate < today
-    ) {
-      throw new HttpError(400, 'bad_request', 'releaseDateInPast', { today })
-    }
-    const at = now.toISOString()
-    const next = this.replace({
-      ...req,
-      updatedAt: at,
-      release: { ...req.release, ...input },
-      timeline: [
-        ...req.timeline,
-        {
-          id: this.newId('tl'),
-          at,
-          actor: { type: 'user', userId: user.id },
-          event: 'release_updated',
-          ...(input.scheduledDate ? { note: input.scheduledDate } : {}),
-        },
-      ],
-    })
-    if (input.scheduledDate) {
-      this.notify(
-        [req.requesterId],
-        'releaseDateSet',
-        { date: input.scheduledDate },
-        req.id,
-        false,
-        now,
-        user.id,
-      )
-    }
-    return next
   }
 
   regressionQueue(user: User): RegressionQueue {
@@ -1455,8 +1404,7 @@ export class MockEngine {
 
   isDelayed(r: WorkRequest, today: string): boolean {
     if (isTerminal(r.status)) return false
-    if (r.release?.scheduledDate && r.release.scheduledDate < today) return true
-    return Boolean(r.desiredDate && r.desiredDate < today && r.status !== 'release_scheduled')
+    return Boolean(r.desiredDate && r.desiredDate < today && r.status !== 'releasing')
   }
 
   dashboard(user: User, month: string, now: Date): DashboardSummary {
@@ -1482,14 +1430,14 @@ export class MockEngine {
     const delayed = open.filter((r) => this.isDelayed(r, today))
     const weekEnd = addDays(today, 7)
 
-    const upcoming = new Map<string, { date: string; projectId: string; requestIds: number[] }>()
-    for (const r of reqs) {
-      const date = r.release?.scheduledDate
-      if (r.status !== 'release_scheduled' || !date || date < today || date > weekEnd) continue
+    const due = new Map<string, { date: string; projectId: string; requestIds: number[] }>()
+    for (const r of open) {
+      const date = r.desiredDate
+      if (!date || date < today || date > weekEnd) continue
       const key = `${date}|${r.projectId}`
-      const item = upcoming.get(key) ?? { date, projectId: r.projectId, requestIds: [] }
+      const item = due.get(key) ?? { date, projectId: r.projectId, requestIds: [] }
       item.requestIds.push(r.id)
-      upcoming.set(key, item)
+      due.set(key, item)
     }
 
     return {
@@ -1510,7 +1458,7 @@ export class MockEngine {
         done: doneInMonth.filter((r) => r.projectId === p.id).length,
         inProgress: open.filter((r) => r.projectId === p.id).length,
       })),
-      upcomingReleases: [...upcoming.values()].sort((a, b) => a.date.localeCompare(b.date)),
+      dueSoon: [...due.values()].sort((a, b) => a.date.localeCompare(b.date)),
       attention: {
         infoNeeded: open.filter((r) => r.status === 'info_needed').length,
         delayedRequestIds: delayed.map((r) => r.id).sort((a, b) => a - b),
@@ -1522,9 +1470,14 @@ export class MockEngine {
     this.require(user, 'schedule:view')
     const groups = new Map<string, ReleaseScheduleItem>()
     // The schedule is company-wide on purpose: "when does it ship?" is the question sales asks most.
+    // Released requests sit on the day they went live; open ones on the day they are wanted.
     for (const r of this.state.requests) {
       if (r.status === 'cancelled' || r.status === 'rejected') continue
-      const date = r.release?.releasedAt ? this.dateOf(r.release.releasedAt) : r.release?.scheduledDate
+      const date = r.release?.releasedAt
+        ? this.dateOf(r.release.releasedAt)
+        : r.status === 'done'
+          ? undefined
+          : r.desiredDate
       if (!date || (from && date < from) || (to && date > to)) continue
       const key = `${date}|${r.projectId}`
       const item = groups.get(key) ?? { date, projectId: r.projectId, requests: [] }

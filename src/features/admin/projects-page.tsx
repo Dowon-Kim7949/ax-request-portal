@@ -29,13 +29,20 @@ import {
 import { WebUrl } from '@/domain/url'
 import { cn } from '@/lib/cn'
 
-/** The form keeps "no branch" as '' (what the input holds); saving leaves the branch out. */
+/**
+ * The form keeps "no branch" and "no preview" as '' (what the inputs hold);
+ * saving leaves them out.
+ */
 const FormSchema = ProjectInput.extend({
   repository: ProjectRepository.extend({
     branch: z
       .string()
       .trim()
       .refine((s) => s === '' || BranchName.safeParse(s).success),
+    previewUrl: z
+      .string()
+      .trim()
+      .refine((s) => s === '' || ProjectRepository.shape.previewUrl.safeParse(s).success),
   }),
 })
 type FormValues = z.infer<typeof FormSchema>
@@ -44,7 +51,7 @@ const EMPTY: FormValues = {
   name: '',
   description: '',
   icon: 'box',
-  repository: { provider: 'gitlab', url: '', branch: '' },
+  repository: { provider: 'gitlab', url: '', branch: '', previewUrl: '' },
   wikiPath: 'docs/llm-wiki',
   ownerIds: [],
   targets: [{ name: '', wikiDoc: '' }],
@@ -57,7 +64,11 @@ function toForm(p: Project): FormValues {
     name: p.name,
     description: p.description,
     icon: p.icon,
-    repository: { ...p.repository, branch: p.repository.branch ?? '' },
+    repository: {
+      ...p.repository,
+      branch: p.repository.branch ?? '',
+      previewUrl: p.repository.previewUrl ?? '',
+    },
     wikiPath: p.wikiPath,
     ownerIds: [...p.ownerIds],
     targets: p.targets.map((t) => ({ id: t.id, name: t.name, wikiDoc: t.wikiDoc ?? '' })),
@@ -168,10 +179,10 @@ function ProjectForm({ project, onDone }: { project: Project | null; onDone: () 
   const err = form.formState.errors
 
   const submit = form.handleSubmit((values) => {
-    const { branch, ...repository } = values.repository
+    const { branch, previewUrl, ...repository } = values.repository
     const body: ProjectInput = {
       ...values,
-      repository: { ...repository, ...(branch ? { branch } : {}) },
+      repository: { ...repository, ...(branch ? { branch } : {}), ...(previewUrl ? { previewUrl } : {}) },
       targets: values.targets
         .filter((x) => x.name.trim())
         .map((x) => ({
@@ -238,6 +249,24 @@ function ProjectForm({ project, onDone }: { project: Project | null; onDone: () 
         )}
       </Field>
       <BranchField form={form} />
+      <Field
+        label={t('projects.form.previewUrl')}
+        optional
+        optionalLabel={t('common.optional')}
+        hint={t('projects.form.previewUrlHint')}
+        error={err.repository?.previewUrl ? t('projects.form.previewUrlInvalid') : undefined}
+      >
+        {(p) => (
+          <Input
+            type="url"
+            inputMode="url"
+            className="font-mono"
+            placeholder="https://preview.example.com/pr-{pr}/"
+            {...p}
+            {...form.register('repository.previewUrl')}
+          />
+        )}
+      </Field>
       <Field label={t('projects.form.wikiPath')}>
         {(p) => <Input className="font-mono" {...p} {...form.register('wikiPath')} />}
       </Field>

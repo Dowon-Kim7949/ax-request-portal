@@ -59,6 +59,12 @@ test('admin changes a role and adds a project', async ({ page }) => {
   await form.getByRole('button', { name: '목록 불러오기' }).click()
   await expect(form.getByText('브랜치 2개를 불러왔어요.')).toBeVisible()
   await form.getByLabel('기준 브랜치').selectOption('develop')
+  // Where the repository's CI deploys each pull request, for the developer's test.
+  const preview = form.getByLabel(/미리보기 주소/)
+  await preview.fill('preview.example.com/pr-{pr}/')
+  await form.getByRole('button', { name: '저장' }).click()
+  await expect(form.getByText('http(s)로 시작하고 빈칸이 없는 주소를 적어 주세요.')).toBeVisible()
+  await preview.fill('https://preview.example.com/wiki-search/pr-{pr}/')
   await form.getByRole('button', { name: '정개발' }).click()
   await form.getByRole('textbox', { name: '화면 이름' }).first().fill('검색 결과')
   await form.getByRole('button', { name: '제약 추가' }).click()

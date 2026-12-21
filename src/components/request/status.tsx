@@ -18,7 +18,7 @@ const TONE: Record<RequestStatus, BadgeTone> = {
   code_review: 'brand',
   verification: 'warning',
   changes_requested: 'warning',
-  release_scheduled: 'success',
+  releasing: 'success',
   done: 'strong',
   cancelled: 'neutral',
 }
@@ -30,7 +30,7 @@ const REQUESTER_TONE: Record<RequesterStatus, BadgeTone> = {
   working: 'ai',
   please_check: 'warning',
   fixing: 'ai',
-  release_scheduled: 'success',
+  releasing: 'success',
   done: 'strong',
   rejected: 'danger',
   cancelled: 'neutral',

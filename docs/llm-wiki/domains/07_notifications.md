@@ -6,7 +6,7 @@ tags:
 status: verified
 doc_type: domain
 project: ax-request-portal
-last_updated: 2026-11-19
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -22,7 +22,7 @@ evidence:
   - src/mocks/engine.ts#symbol:markRead
   - src/mocks/copy.ts#symbol:renderNotification
   - src/mocks/copy.ts#symbol:NotificationKey
-  - src/mocks/copy.ts#symbol:readableDate
+  - src/mocks/copy.ts#symbol:mergeRefusal
   - src/mocks/engine.ts#symbol:NOTIFICATIONS_PER_USER_MAX
   - src/mocks/engine.ts#symbol:trimNotifications
   - src/mocks/engine.ts#symbol:DEFAULT_NOTIFICATION_SETTINGS
@@ -33,7 +33,7 @@ related:
 visibility: public
 contains_sensitive_info: false
 reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
+reviewed_at: 2026-12-21
 ---
 
 # Notifications
@@ -52,9 +52,7 @@ The in-app inbox at `/notifications` (authentication only). Preferences are edit
 
 ## Stored as key and parameters
 
-The mock stores `{ id, userId, requestId, key, params, createdAt }` — never the rendered text. `renderNotification(lang, key, params, requestId)` builds title and body on every read in the language of the request's `Accept-Language`, so switching language also translates notifications already received. Adding a notification type means adding a `NotificationKey` and its text in both languages in `src/mocks/copy.ts`; who receives which notification per status is in `notifyStatus`. `scope_check` asks the requester (`scopeCheck`, action required); entering `review` tells the developers `scopeApproved` after an approval and `reportReady` otherwise; a rewrite after "not quite" notifies no one. `code_review` also tells the requester a preview is ready (`previewReady`, not action required), and their reaction reaches the developers as `previewGood` or `previewChange` (action required).
-
-Dates inside server texts are calendar dates written for people with `readableDate` ("11월 5일 (목)" / "Thu, Nov 5"), not raw `YYYY-MM-DD`; the `releaseDateSet` body uses it.
+The mock stores `{ id, userId, requestId, key, params, createdAt }` — never the rendered text. `renderNotification(lang, key, params, requestId)` builds title and body on every read in the language of the request's `Accept-Language`, so switching language also translates notifications already received. Adding a notification type means adding a `NotificationKey` and its text in both languages in `src/mocks/copy.ts`; who receives which notification per status is in `notifyStatus`. `scope_check` asks the requester (`scopeCheck`, action required); entering `review` tells the developers `scopeApproved` after an approval and `reportReady` otherwise; a rewrite after "not quite" notifies no one. `code_review` tells the developers to test the preview (`workFinished`, action required); the requester hears nothing until `verification` (`pleaseCheck`, action required: confirming puts it live). `releasing` notifies no one; `done` tells the requester and the developers it is live (`released`), and a failed merge tells the developers why (`releaseFailed`, action required, the reason from `mergeRefusal` or the backend). On a developer's own request the approval confirms it in the same call, so only the final status notifies.
 
 The mock keeps only each person's newest `NOTIFICATIONS_PER_USER_MAX` (200) notifications (`trimNotifications`), so stored demo data stops growing. Reading a notification counts as an edit of the demo data (`dirty`), so switching language no longer rebuilds it.
 
@@ -74,7 +72,7 @@ Delivery rules at creation time: nothing is stored when the recipient has turned
 - `src/api/queries.ts#symbol:useNotifications`, `src/api/queries.ts#symbol:useMarkNotificationRead`, `src/api/queries.test.tsx` — polling, optimistic read and rollback.
 - `src/mocks/engine.ts#symbol:notify`, `src/mocks/engine.ts#symbol:notifyStatus`, `src/mocks/engine.ts#symbol:markRead` — storage, recipients, ownership check.
 - `src/mocks/engine.ts#symbol:NOTIFICATIONS_PER_USER_MAX`, `src/mocks/engine.ts#symbol:trimNotifications`, `src/mocks/engine.ts#symbol:DEFAULT_NOTIFICATION_SETTINGS` — the per-person cap and default settings.
-- `src/mocks/copy.ts#symbol:renderNotification`, `src/mocks/copy.ts#symbol:NotificationKey`, `src/mocks/copy.ts#symbol:readableDate` — render-on-read texts and dates in them.
+- `src/mocks/copy.ts#symbol:renderNotification`, `src/mocks/copy.ts#symbol:NotificationKey`, `src/mocks/copy.ts#symbol:mergeRefusal` — render-on-read texts, and why a merge was refused.
 
 ## Open Questions
 

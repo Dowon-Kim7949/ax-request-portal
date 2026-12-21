@@ -40,15 +40,15 @@ test('the release schedule shows a month at a time on a tablet or a desktop, and
   await expect(page.getByRole('button', { name: '이번 달' })).toBeDisabled()
   await expectNoHorizontalScroll(page)
 
-  // #1019 ships the head office's tomorrow, which may fall in the next month.
-  const releaseMonth = hqDate(1).slice(0, 7)
-  if (releaseMonth !== thisMonth) await page.getByRole('button', { name: '다음 달' }).click()
-  const calendar = page.getByRole('table', { name: monthName(releaseMonth) })
-  const release = calendar.getByRole('link', { name: /^#1019 / })
-  await expect(release).toBeVisible()
+  // #1029 is wanted five days after the head office's today, which may fall in the next month.
+  const wantedMonth = hqDate(5).slice(0, 7)
+  if (wantedMonth !== thisMonth) await page.getByRole('button', { name: '다음 달' }).click()
+  const calendar = page.getByRole('table', { name: monthName(wantedMonth) })
+  const wanted = calendar.getByRole('link', { name: /^#1029 / })
+  await expect(wanted).toBeVisible()
 
-  await release.click()
-  await expect(page).toHaveURL(/\/requests\/1019$/)
+  await wanted.click()
+  await expect(page).toHaveURL(/\/requests\/1029$/)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   // Back returns to the same month, not to the list.
   await page.goBack()

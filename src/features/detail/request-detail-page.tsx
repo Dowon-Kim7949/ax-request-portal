@@ -17,10 +17,10 @@ import { LoadFailed, RefreshFailed } from '@/components/ui/load-failed'
 import { appConfig } from '@/config/app.config'
 import { availableEvents, isResponsibleDeveloper, isTerminal } from '@/domain/lifecycle'
 import { AiUsageCard } from './ai-usage-card'
-import { DecisionCard, RegressionChecks, ReleasePanel, ReportPanel, WorkPanel } from './developer-panels'
+import { DecisionCard, RegressionChecks, ReportPanel, WorkPanel } from './developer-panels'
 import { ReleaseCard, RequestContent } from './request-content'
-import { CancelRequest, InfoAnswerCard, StatusExplainer, VerificationCard } from './requester-panels'
-import { PreviewCard } from './preview-panels'
+import { CancelRequest, ConfirmResultCard, InfoAnswerCard, StatusExplainer } from './requester-panels'
+import { TestChecklistCard } from './test-panels'
 import { ScopeCheckCard, ScopeSummaryCard } from './scope-panels'
 
 function DetailSkeleton() {
@@ -34,7 +34,6 @@ function DetailSkeleton() {
   )
 }
 
-const RELEASE_EDITABLE = ['code_review', 'verification', 'changes_requested', 'release_scheduled'] as const
 const REWRITING: readonly string[] = ['submitted', 'reporting']
 
 export default function RequestDetailPage() {
@@ -84,10 +83,6 @@ export default function RequestDetailPage() {
   const responsible = isResponsibleDeveloper(ctx)
   const technical = can('report:read')
   const showDecision = events.includes('runWork')
-  const showRelease =
-    responsible &&
-    (RELEASE_EDITABLE as readonly string[]).includes(request.status) &&
-    !isTerminal(request.status)
   const back = isRequester
     ? { to: '/requests', label: t('nav.myRequests') }
     : can('request:review')
@@ -146,14 +141,12 @@ export default function RequestDetailPage() {
                 setSheet={setSheet}
               />
             ) : null}
+            {events.includes('approveWork') ? <TestChecklistCard request={request} /> : null}
 
             {/* Requester: what needs my action */}
             {events.includes('approveScope') ? <ScopeCheckCard request={request} /> : null}
             {events.includes('provideInfo') ? <InfoAnswerCard request={request} /> : null}
-            {events.includes('confirmResult') ? <VerificationCard request={request} /> : null}
-            {isRequester && request.status === 'code_review' && request.work?.preview ? (
-              <PreviewCard request={request} />
-            ) : null}
+            {events.includes('confirmResult') ? <ConfirmResultCard request={request} /> : null}
 
             {/* The scope the work follows; hidden while a new reading is being written */}
             {request.scope && !events.includes('approveScope') && !REWRITING.includes(request.status) ? (
@@ -165,9 +158,9 @@ export default function RequestDetailPage() {
             ) : null}
 
             {technical && request.regression.length ? (
-              <Card>
+              <Card aria-labelledby="regression-title">
                 <CardHeader>
-                  <CardTitle>{t('regression.title')}</CardTitle>
+                  <CardTitle id="regression-title">{t('regression.title')}</CardTitle>
                 </CardHeader>
                 <RegressionChecks
                   requestId={request.id}
@@ -217,11 +210,7 @@ export default function RequestDetailPage() {
 
         <PageScroll column id="side" label={t('detail.sideLabel')}>
           <aside className="flex min-w-0 flex-col gap-4">
-            {showRelease ? (
-              <ReleasePanel request={request} canRelease={events.includes('markReleased')} />
-            ) : (
-              <ReleaseCard request={request} />
-            )}
+            <ReleaseCard request={request} />
             {technical && request.aiUsage ? <AiUsageCard usage={request.aiUsage} /> : null}
             <Card>
               <CardHeader>

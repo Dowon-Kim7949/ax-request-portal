@@ -56,8 +56,8 @@ export const AppConfigSchema = z
       /**
        * After the feasibility report, ask the requester to confirm the AI's reading
        * (what changes, what does not, choices where the request is ambiguous) before
-       * a developer reviews it. The mock API follows this; a real backend should
-       * read the same setting.
+       * a developer reviews it. Off by default: it adds a step for the requester.
+       * The mock API follows this; a real backend should read the same setting.
        */
       scopeCheck: z.boolean(),
     }),
@@ -83,6 +83,8 @@ export const AppConfigSchema = z
       reportSeconds: z.number().positive(),
       /** Seconds the simulated AI takes from "run work" to an open merge request */
       workSeconds: z.number().positive(),
+      /** Seconds the simulated merge takes once the requester confirms the result */
+      mergeSeconds: z.number().positive(),
     }),
   })
   .superRefine((cfg, ctx) => {

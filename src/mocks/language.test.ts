@@ -27,9 +27,13 @@ describe('server copy', () => {
   it('has every error and notification in both languages', () => {
     expect(errorText('en', 'requestNotFound', { id: 7 })).toBe('Request #7 was not found.')
     expect(errorText('ko', 'requestNotFound', { id: 7 })).toBe('요청 #7을 찾을 수 없습니다.')
-    expect(renderNotification('en', 'pleaseCheck', { count: 2 }, 9)).toEqual({
+    expect(renderNotification('en', 'pleaseCheck', { title: 'Search notices' }, 9)).toEqual({
       title: '[#9] Please check the result',
-      body: 'Check the 2 acceptance criteria one by one.',
+      body: 'Search notices — the developer has tested it. Once you confirm, it goes live.',
+    })
+    expect(renderNotification('ko', 'releaseFailed', { reason: '충돌' }, 9)).toEqual({
+      title: '[#9] 운영 반영에 실패했습니다',
+      body: '충돌',
     })
   })
 })

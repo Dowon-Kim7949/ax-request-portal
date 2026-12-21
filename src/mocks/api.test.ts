@@ -170,33 +170,41 @@ describe('request lifecycle through the API', () => {
     expect(reviewed.work?.mergeRequest?.url).toMatch(/merge_requests/)
     expect(reviewed.work?.wikiChanges?.pendingReview).toBe(true)
 
-    await call(api.updateRelease, { params: { id }, body: { scheduledDate: '2026-11-06' } })
-    await call(api.transitionRequest, { params: { id }, body: { event: 'approveMerge' } })
-
-    await loginAs('planner@example.com')
+    // The developer tests every criterion on the preview, saving as they go.
     const saved = await call(api.saveVerification, {
       params: { id },
       body: { checks: [{ criterionId: 'c1', result: 'passed' }] },
     })
-    expect(saved.status).toBe('verification')
+    expect(saved.status).toBe('code_review')
     await expectApiError(
       call(api.transitionRequest, {
         params: { id },
-        body: { event: 'confirmResult', checks: [{ criterionId: 'c1', result: 'failed' }] },
+        body: { event: 'approveWork', checks: [{ criterionId: 'c1', result: 'failed' }] },
       }),
       409,
       'guard_failed',
     )
-    const confirmed = await call(api.transitionRequest, {
+    const tested = await call(api.transitionRequest, {
       params: { id },
-      body: { event: 'confirmResult', checks: [{ criterionId: 'c1', result: 'passed' }] },
+      body: {
+        event: 'approveWork',
+        checks: [{ criterionId: 'c1', result: 'passed' }],
+        note: '목록 위 검색창에 입력해 보세요',
+      },
     })
-    expect(confirmed.status).toBe('release_scheduled')
-    expect(confirmed.release?.scheduledDate).toBe('2026-11-06')
+    expect(tested.status).toBe('verification')
+    expect(tested.release?.approvedSha).toBe(tested.work?.mergeRequest?.headSha)
 
-    await loginAs('dev1@example.com')
-    const done = await call(api.transitionRequest, { params: { id }, body: { event: 'markReleased' } })
+    await loginAs('planner@example.com')
+    const confirmed = await call(api.transitionRequest, { params: { id }, body: { event: 'confirmResult' } })
+    expect(confirmed.status).toBe('releasing')
+    // The backend merges the pull request, and the repository's CI deploys it.
+    t.advance(3)
+    const done = await call(api.getRequest, { params: { id } })
     expect(done.status).toBe('done')
+    expect(done.release?.releasedAt).toBeDefined()
+    expect(done.release?.commit).toMatch(/^[0-9a-f]+$/)
+    expect(done.timeline.at(-1)).toMatchObject({ event: 'released', actor: { type: 'system' } })
 
     await loginAs('planner@example.com')
     const notes = await call(api.listNotifications)
@@ -205,7 +213,7 @@ describe('request lifecycle through the API', () => {
         `[#${id}] 진행 범위를 확인해 주세요`,
         `[#${id}] 추가 정보가 필요합니다`,
         `[#${id}] 결과를 확인해 주세요`,
-        `[#${id}] 반영되었습니다`,
+        `[#${id}] 운영에 반영되었습니다`,
       ]),
     )
     await call(api.markAllNotificationsRead)
@@ -261,7 +269,7 @@ describe('request lifecycle through the API', () => {
     expect(req.scope).toBeUndefined()
   })
 
-  it('lets the requester react to a preview before the merge, without moving the request', async () => {
+  it('has the developer test the change on its preview before the requester is asked', async () => {
     await loginAs('planner@example.com')
     const { id } = await call(api.createRequest, { body: draft })
     t.advance(6)
@@ -270,46 +278,51 @@ describe('request lifecycle through the API', () => {
     await call(api.transitionRequest, { params: { id }, body: { event: 'runWork' } })
     t.advance(20)
 
+    const testing = await call(api.getRequest, { params: { id } })
+    expect(testing.status).toBe('code_review')
+    // The repository's CI deploys each pull request; without a project setting, the demo's address.
+    expect(testing.work?.preview?.url).toBe(
+      `https://preview.example.com/pr-${testing.work?.mergeRequest?.number}/`,
+    )
+    expect(testing.work?.preview?.screenshots[0]?.alt).toContain(draft.title)
+    expect((await call(api.listNotifications)).map((n) => n.title)).toContain(`[#${id}] AI 작업이 끝났습니다`)
+
+    // The requester has nothing to do yet, and cannot record the developer's test.
     await loginAs('planner@example.com')
-    const inReview = await call(api.getRequest, { params: { id } })
-    expect(inReview.status).toBe('code_review')
-    expect(inReview.work?.preview?.screenshots[0]?.alt).toContain(draft.title)
-    expect((await call(api.listNotifications)).map((n) => n.title)).toContain(
-      `[#${id}] 바뀐 화면을 미리 볼 수 있습니다`,
+    expect((await call(api.listNotifications)).map((n) => n.title)).not.toContain(
+      `[#${id}] 결과를 확인해 주세요`,
     )
-
-    // A change request needs a note.
     await expectApiError(
-      call(api.sendPreviewFeedback, { params: { id }, body: { verdict: 'needs_change', note: ' ' } }),
-      400,
-    )
-    const sent = await call(api.sendPreviewFeedback, {
-      params: { id },
-      body: { verdict: 'needs_change', note: '검색창을 목록 위로 올려 주세요' },
-    })
-    expect(sent.status).toBe('code_review')
-    expect(sent.work?.previewFeedback).toMatchObject({ by: 'u-kim', verdict: 'needs_change' })
-
-    // Only the requester reacts.
-    await loginAs('dev1@example.com')
-    await expectApiError(
-      call(api.sendPreviewFeedback, { params: { id }, body: { verdict: 'looks_good' } }),
+      call(api.saveVerification, { params: { id }, body: { checks: [] } }),
       403,
+      'forbidden',
     )
-    expect((await call(api.listNotifications)).map((n) => n.title)).toContain(
-      `[#${id}] 요청자가 미리보기에서 수정을 요청했습니다`,
+    await expectApiError(
+      call(api.transitionRequest, { params: { id }, body: { event: 'confirmResult' } }),
+      409,
+      'invalid_transition',
     )
-    // A new run starts without the old reaction.
+
+    // A failed criterion goes back to the AI; the new build is tested from scratch.
+    await loginAs('dev1@example.com')
+    await call(api.saveVerification, {
+      params: { id },
+      body: { checks: [{ criterionId: 'c1', result: 'failed', note: '검색창이 안 보여요' }] },
+    })
     const revised = await call(api.transitionRequest, {
       params: { id },
       body: { event: 'requestRevision', note: '검색창 위치 변경' },
     })
-    expect(revised.work?.previewFeedback).toBeUndefined()
-    await loginAs('planner@example.com')
+    expect(revised.status).toBe('in_progress')
     await expectApiError(
-      call(api.sendPreviewFeedback, { params: { id }, body: { verdict: 'looks_good' } }),
+      call(api.saveVerification, { params: { id }, body: { checks: [] } }),
       409,
+      'invalid_transition',
     )
+    t.advance(20)
+    const rebuilt = await call(api.getRequest, { params: { id } })
+    expect(rebuilt.status).toBe('code_review')
+    expect(rebuilt.verification).toEqual([{ criterionId: 'c1', result: 'pending' }])
   })
 
   it('takes audit findings as the acceptance criteria of a checklist request', async () => {
@@ -341,7 +354,7 @@ describe('request lifecycle through the API', () => {
   it('refuses transitions that do not fit the current status', async () => {
     await loginAs('dev1@example.com')
     await expectApiError(
-      call(api.transitionRequest, { params: { id: 1012 }, body: { event: 'approveMerge' } }),
+      call(api.transitionRequest, { params: { id: 1012 }, body: { event: 'approveWork', checks: [] } }),
       409,
       'invalid_transition',
     )
@@ -766,8 +779,8 @@ describe('AI operations', () => {
 })
 
 describe('release, regression and settings rules', () => {
-  /** A new request taken to "release scheduled" without a release date. */
-  async function confirmedWithoutDate() {
+  /** A new request the developer has tested and approved, waiting for its requester. */
+  async function approved() {
     await loginAs('planner@example.com')
     const { id } = await call(api.createRequest, { body: draft })
     t.advance(6)
@@ -775,30 +788,34 @@ describe('release, regression and settings rules', () => {
     await loginAs('dev1@example.com')
     await call(api.transitionRequest, { params: { id }, body: { event: 'runWork' } })
     t.advance(20)
-    await call(api.transitionRequest, { params: { id }, body: { event: 'approveMerge' } })
-    await loginAs('planner@example.com')
     await call(api.transitionRequest, {
       params: { id },
-      body: { event: 'confirmResult', checks: [{ criterionId: 'c1', result: 'passed' }] },
+      body: { event: 'approveWork', checks: [{ criterionId: 'c1', result: 'passed' }] },
     })
     return id
   }
 
-  it('marks a request released only once a release date is set', async () => {
-    const id = await confirmedWithoutDate()
-    await loginAs('dev1@example.com')
-    const refused = await call(api.transitionRequest, {
-      params: { id },
-      body: { event: 'markReleased' },
-    }).catch((e: unknown) => e)
-    expect(refused).toBeInstanceOf(ApiError)
-    expect(refused).toMatchObject({ status: 409, code: 'guard_failed' })
-    expect((refused as ApiError).message).toBe('배포 예정일을 먼저 정해야 배포 완료로 바꿀 수 있습니다.')
+  it('does not merge a pull request that moved after the approval, and tells the developer why', async () => {
+    const id = await approved()
+    // Someone pushes to the branch after the developer tested it.
+    const stored = t.store.engine.state.requests.find((r) => r.id === id)!
+    stored.work!.mergeRequest!.headSha = 'f00dfeed'
+    await loginAs('planner@example.com')
+    await call(api.transitionRequest, { params: { id }, body: { event: 'confirmResult' } })
+    t.advance(3)
 
-    await call(api.updateRelease, { params: { id }, body: { scheduledDate: '2026-11-03' } })
-    const done = await call(api.transitionRequest, { params: { id }, body: { event: 'markReleased' } })
-    expect(done.status).toBe('done')
-    expect(done.release?.scheduledDate).toBe('2026-11-03')
+    await loginAs('dev1@example.com')
+    const failed = await call(api.getRequest, { params: { id } })
+    expect(failed.status).toBe('changes_requested')
+    expect(failed.release?.releasedAt).toBeUndefined()
+    expect(failed.timeline.at(-1)).toMatchObject({ event: 'releaseFailed', actor: { type: 'system' } })
+    expect(failed.timeline.at(-1)?.note).toContain('새 커밋')
+    expect((await call(api.listNotifications)).map((n) => n.title)).toContain(
+      `[#${id}] 운영 반영에 실패했습니다`,
+    )
+    // The developer sends the AI back; the test and the confirmation come again.
+    const rerun = await call(api.transitionRequest, { params: { id }, body: { event: 'runWork' } })
+    expect(rerun.status).toBe('in_progress')
   })
 
   it('keeps the regression checks of a closed request as they were', async () => {

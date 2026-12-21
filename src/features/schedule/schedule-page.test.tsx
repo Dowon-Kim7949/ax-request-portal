@@ -11,8 +11,9 @@ import { monthWeeks } from './month-grid'
 import { MonthCalendar } from './month-view'
 import SchedulePage from './schedule-page'
 
-// 10:00 on Monday 2 November 2026 at the head office. The seed schedules #1019
-// for the next day and #1020 for three days later.
+// 10:00 on Monday 2 November 2026 at the head office. The seed put #1019 live on
+// Thursday 29 October and #1020 (someone else's) on Friday 30 October, and wants
+// #1029 by Saturday 7 November.
 const NOW = new Date('2026-11-02T01:00:00.000Z')
 const t = createTestApi(NOW)
 
@@ -57,7 +58,7 @@ function renderAt(path: string, ui = <SchedulePage />) {
 const where = () => screen.getByTestId('where').textContent
 
 describe('the month view of the release schedule', () => {
-  it('puts each release on its head-office day and marks today', async () => {
+  it('puts each open request on the head-office day it is wanted by, and marks today', async () => {
     viewport(true)
     renderAt('/schedule?view=month')
 
@@ -65,12 +66,8 @@ describe('the month view of the release schedule', () => {
     expect(within(calendar).getByRole('columnheader', { name: '일요일' })).toBeInTheDocument()
     expect(within(calendar).getAllByRole('row')).toHaveLength(6) // the weekday row and five weeks
 
-    const tuesday = within(calendar).getByRole('cell', { name: /^11월 3일 \(화\)/ })
-    expect(within(tuesday).getByRole('link', { name: /#1019/ })).toHaveAttribute('href', '/requests/1019')
-    const thursday = within(calendar).getByRole('cell', { name: /^11월 5일 \(목\)/ })
-    // Someone else's request: listed (the schedule is company-wide), but its page would not open.
-    expect(within(thursday).getByText(/#1020/)).toBeInTheDocument()
-    expect(within(thursday).queryByRole('link')).not.toBeInTheDocument()
+    const saturday = within(calendar).getByRole('cell', { name: /^11월 7일 \(토\)/ })
+    expect(within(saturday).getByRole('link', { name: /#1029/ })).toHaveAttribute('href', '/requests/1029')
 
     const today = within(calendar).getByRole('cell', { name: /^11월 2일 \(월\), 오늘/ })
     expect(today).toHaveAttribute('aria-current', 'date')
@@ -79,6 +76,18 @@ describe('the month view of the release schedule', () => {
         .getAllByRole('cell')
         .filter((c) => c.hasAttribute('aria-current')),
     ).toHaveLength(1)
+  })
+
+  it('puts each released request on the head-office day it went live', async () => {
+    viewport(true)
+    renderAt('/schedule?view=month&month=2026-10')
+    const calendar = await screen.findByRole('table', { name: '2026년 10월' })
+    const thursday = within(calendar).getByRole('cell', { name: /^10월 29일 \(목\)/ })
+    expect(within(thursday).getByRole('link', { name: /#1019/ })).toHaveAttribute('href', '/requests/1019')
+    const friday = within(calendar).getByRole('cell', { name: /^10월 30일 \(금\)/ })
+    // Someone else's request: listed (the schedule is company-wide), but its page would not open.
+    expect(within(friday).getByText(/#1020/)).toBeInTheDocument()
+    expect(within(friday).queryByRole('link', { name: /#1020/ })).not.toBeInTheDocument()
   })
 
   it('switches between the list and the month, keeping the choice in the URL', async () => {
@@ -126,7 +135,7 @@ describe('the month view of the release schedule', () => {
     viewport(true)
     renderAt('/schedule?view=month&month=2027-02')
     expect(await screen.findByRole('table', { name: '2027년 2월' })).toBeInTheDocument()
-    expect(screen.getByText('이 달에는 배포 일정이 없어요.')).toBeInTheDocument()
+    expect(screen.getByText('이 달에는 반영되었거나 희망 일정이 있는 요청이 없어요.')).toBeInTheDocument()
   })
 
   it('falls back to this month for a malformed month', async () => {
@@ -151,16 +160,14 @@ describe('a busy day in the month view', () => {
       date: day,
       projectId: 'p-portal',
       requests: [1, 2, 3].map(
-        (n) =>
-          ({ id: 2000 + n, title: `포털 변경 ${n}`, status: 'release_scheduled', canOpen: true }) as const,
+        (n) => ({ id: 2000 + n, title: `포털 변경 ${n}`, status: 'done', canOpen: true }) as const,
       ),
     },
     {
       date: day,
       projectId: 'p-field',
       requests: [4, 5].map(
-        (n) =>
-          ({ id: 2000 + n, title: `현장 변경 ${n}`, status: 'release_scheduled', canOpen: true }) as const,
+        (n) => ({ id: 2000 + n, title: `현장 변경 ${n}`, status: 'done', canOpen: true }) as const,
       ),
     },
   ]
@@ -203,7 +210,7 @@ describe('a busy day in the month view', () => {
         busy={false}
       />,
     )
-    expect(screen.getByRole('link', { name: /^#2001 포털 변경 1, .+, 배포 예정$/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /^#2001 포털 변경 1, .+, 완료$/ })).toHaveAttribute(
       'href',
       '/requests/2001',
     )
@@ -220,7 +227,7 @@ describe('a busy day in the month view', () => {
           {
             date: day,
             projectId: 'p-portal',
-            requests: [{ id: 2009, title: '다른 팀 변경', status: 'release_scheduled', canOpen: false }],
+            requests: [{ id: 2009, title: '다른 팀 변경', status: 'done', canOpen: false }],
           },
         ]}
         busy={false}
