@@ -2,8 +2,8 @@
 title: Auth
 tags:
   - llm-wiki
-  - verified
-status: verified
+  - needs-review
+status: needs_review
 doc_type: domain
 project: ax-request-portal
 last_updated: 2026-12-21
@@ -51,8 +51,6 @@ related:
   - docs/llm-wiki/ARCHITECTURE_CONVENTIONS.md
 visibility: public
 contains_sensitive_info: false
-reviewed_by: Kim Dowon
-reviewed_at: 2026-12-21
 ---
 
 # Auth
@@ -132,7 +130,7 @@ The config schema refuses a configuration without `admin`, or without an enabled
 - `src/api/client.ts#symbol:configureClient` — token and 401 wiring.
 - `src/domain/roles.ts#symbol:DEFAULT_ROLE_PERMISSIONS`, `src/app/hooks.ts#symbol:userCan`, `src/app/hooks.ts#symbol:useCan` — permission table and lookup.
 - `src/mocks/handlers.ts#symbol:TOKEN_PREFIX` — mock token format.
-- `src/stores/session.test.ts`, `src/app/session-sync.test.tsx`, `e2e/auth.spec.ts` — end reasons, tab sync, sign-out and deep-link redirects.
+- `src/stores/session.test.ts`, `src/app/session-sync.test.tsx`, `e2e/auth.spec.ts` — end reasons, tab sync, sign-out and deep-link redirects; a signed-in visit to `/login?next=/login` goes home once, checked by the URLs the page went to ([E2E Workflows](../E2E_WORKFLOWS.md)).
 
 ## Open Questions
 

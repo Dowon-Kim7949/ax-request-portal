@@ -33,7 +33,7 @@ This is an append-only change log. Do not edit existing entries; add new changes
   - package.json, package-lock.json: the open Dependabot updates together (runtime and dev-tooling minor and patch groups; i18next 27 with react-i18next 18, which needs it)
   - src/features/wizard/wizard-page.tsx: two lines excepted from oxlint 1.98's new React Compiler rules (`set-state-in-effect`, `incompatible-library`), with the reason; this app does not use the React Compiler
   - e2e/auth.spec.ts: the no-loop test counts URLs, not navigation events
-  - docs/llm-wiki: E2E_WORKFLOWS (the WebKit note); domains/02_auth, domains/11_wizard, DOMAIN_FEATURES, profiles/frontend (status only)
+  - docs/llm-wiki: E2E_WORKFLOWS (the WebKit note); domains/11_wizard (the draft taken once, and the two lint exceptions); domains/02_auth, DOMAIN_FEATURES (the no-loop test); profiles/frontend (status only)
 - summary:
   - Playwright 1.66's WebKit reports one navigation several times (the same URL), which broke the no-loop count on phone and tablet; the page still goes `/login` then `/` once.
 - evidence:
