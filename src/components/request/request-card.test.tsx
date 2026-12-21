@@ -46,55 +46,42 @@ const summary = (over: Partial<WorkRequestSummary>): WorkRequestSummary => ({
 
 describe('the dates on a request card', () => {
   it('stay hidden unless the list asks for them', () => {
-    renderUi(<RequestCard request={summary({ desiredDate: '2026-10-30', scheduledDate: '2026-11-12' })} />)
+    renderUi(<RequestCard request={summary({ desiredDate: '2026-10-30' })} />)
     expect(screen.queryByText(/희망 일정/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/배포 예정 11월/)).not.toBeInTheDocument()
   })
 
-  it('show the wanted-by and release dates as written', () => {
-    renderUi(
-      <RequestCard request={summary({ desiredDate: '2026-11-12', scheduledDate: '2026-11-10' })} showDates />,
-    )
+  it('show the wanted-by date as written', () => {
+    renderUi(<RequestCard request={summary({ desiredDate: '2026-11-12' })} showDates />)
     const link = screen.getByRole('link')
     expect(within(link).getByText('희망 일정 11월 12일 (목)')).toBeInTheDocument()
-    expect(within(link).getByText('배포 예정 11월 10일 (화)')).toBeInTheDocument()
     expect(screen.queryByText(/지남/)).not.toBeInTheDocument()
   })
 
   it('flag a date before the head office’s today while the request is open', () => {
-    renderUi(
-      <RequestCard request={summary({ desiredDate: '2026-10-30', scheduledDate: '2026-11-02' })} showDates />,
-    )
+    renderUi(<RequestCard request={summary({ desiredDate: '2026-10-30' })} showDates />)
     expect(screen.getByText('희망 일정 10월 30일 (금)').closest('[data-past-due]')).toHaveTextContent(
       '희망 일정 10월 30일 (금) · 지남',
     )
-    // Today itself is not past due.
-    expect(screen.getByText('배포 예정 11월 2일 (월)').closest('[data-past-due]')).toBeNull()
     expect(screen.getByRole('link')).toHaveAccessibleName(/희망 일정 10월 30일 \(금\) · 지남/)
   })
 
   it('do not flag a request that has ended', () => {
-    renderUi(
-      <RequestCard
-        request={summary({ status: 'done', desiredDate: '2026-10-30', scheduledDate: '2026-10-29' })}
-        showDates
-      />,
-    )
-    expect(screen.getByText('배포 예정 10월 29일 (목)')).toBeInTheDocument()
+    renderUi(<RequestCard request={summary({ status: 'done', desiredDate: '2026-10-30' })} showDates />)
+    expect(screen.getByText('희망 일정 10월 30일 (금)')).toBeInTheDocument()
     expect(screen.queryByText(/지남/)).not.toBeInTheDocument()
   })
 
   it('show nothing extra when the request has no dates', () => {
     renderUi(<RequestCard request={summary({})} showDates />)
-    expect(screen.queryByText(/희망 일정|배포 예정 \d/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/희망 일정/)).not.toBeInTheDocument()
   })
 })
 
 describe('the assigned queue', () => {
   it('shows each request’s dates', async () => {
     renderUi(<AssignedPage />, '/work?filter=open')
-    // The seed schedules #1019's release for tomorrow.
-    const card = (await screen.findByText('#1019')).closest('a')!
-    expect(within(card).getByText('배포 예정 11월 3일 (화)')).toBeInTheDocument()
+    // The seed wants #1029 within the week.
+    const card = (await screen.findByText('#1029')).closest('a')!
+    expect(within(card).getByText(/^희망 일정 \d+월 \d+일/)).toBeInTheDocument()
   })
 })

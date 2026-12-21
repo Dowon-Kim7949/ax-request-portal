@@ -2,11 +2,11 @@
 title: Project Profile
 tags:
   - llm-wiki
-  - verified
-status: verified
+  - needs-review
+status: needs_review
 doc_type: project_profile
 project: ax-request-portal
-last_updated: 2026-11-19
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -28,8 +28,6 @@ related:
   - docs/llm-wiki/log.md
 visibility: public
 contains_sensitive_info: false
-reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
 ---
 
 # Project Profile
@@ -41,7 +39,7 @@ reviewed_at: 2026-11-27
 
 ## Summary
 
-`ax-request-portal` is an MIT-licensed, public **template** for an AI-assisted work request portal: request intake, an AI feasibility report, a human decision, AI-made changes reviewed as a merge request, acceptance checks by the requester, release tracking, an executive dashboard and administration. It ships the front end and the API contract (`docs/openapi.json`); the backend is out of scope, and an in-browser mock API makes every screen usable without one. All people, projects and organisations in the seed data are fictional.
+`ax-request-portal` is an MIT-licensed, public **template** for an AI-assisted work request portal: request intake, an AI feasibility report, a human decision, AI-made changes as a merge request that the developer tests on a preview, a confirmation by the requester that puts the change live (the backend merges), an executive dashboard and administration. It ships the front end and the API contract (`docs/openapi.json`); the backend is out of scope, and an in-browser mock API makes every screen usable without one. All people, projects and organisations in the seed data are fictional.
 
 Every workflow must be completable on a phone, a tablet and a desktop; the UI is Korean by default with a full English translation, and has light and dark themes. Times show in each viewer's time zone, with head-office time beside them where the clocks differ; "today" and monthly totals follow the head office's business calendar (`organization.timeZone`).
 

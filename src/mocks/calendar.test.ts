@@ -2,15 +2,11 @@
  * The mock API keeps one business calendar: the head office's (Asia/Seoul by
  * default), whatever the time zone of the server, the browser or the tests.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ApiError, call, configureClient } from '../api/client'
-import { api } from '../api/contract'
+import { describe, expect, it } from 'vitest'
 import type { WorkRequest } from '../domain/model'
 import { DEFAULT_ROLE_PERMISSIONS } from '../domain/roles'
-import { createTestApi } from '../test/mock-api'
-import { errorText, readableDate, renderNotification } from './copy'
-import { businessDate, HttpError, MockEngine, type MockState } from './engine'
-import { buildSeedState, DEMO_PASSWORD } from './seed'
+import { businessDate, MockEngine, type MockState } from './engine'
+import { buildSeedState } from './seed'
 
 const NOW = new Date('2026-11-02T03:00:00.000Z') // 12:00 on November 2 in Seoul
 const OPTS = { reportSeconds: 6, workSeconds: 20, rolePermissions: DEFAULT_ROLE_PERMISSIONS }
@@ -102,104 +98,12 @@ describe('business calendar', () => {
     )
   })
 
-  it('flags a delay once the date has passed in Seoul', () => {
+  it('flags a delay once the desired date has passed in Seoul', () => {
     const engine = new MockEngine(structuredClone(seeded), OPTS)
-    const scheduled = engine.state.requests.find((r) => r.status === 'release_scheduled')!
-    const due = {
-      ...scheduled,
-      release: { ...scheduled.release, scheduledDate: '2026-11-02' },
-    } as WorkRequest
+    const open = engine.state.requests.find((r) => r.status === 'verification')!
+    const due = { ...open, desiredDate: '2026-11-02' } as WorkRequest
     // 23:59 on November 2 in Seoul: due today, not late. One minute later it is.
     expect(engine.isDelayed(due, engine.today(new Date('2026-11-02T14:59:00Z')))).toBe(false)
     expect(engine.isDelayed(due, engine.today(new Date('2026-11-02T15:00:00Z')))).toBe(true)
-  })
-})
-
-describe('release dates', () => {
-  // 01:00 on November 2 in Seoul, still November 1 in UTC and in North America.
-  const EARLY = new Date('2026-11-01T16:00:00.000Z')
-
-  /** #1019 waits for its release; u-choi is its developer. */
-  function scheduled() {
-    const engine = new MockEngine(structuredClone(seeded), OPTS)
-    const r = engine.state.requests.find((x) => x.id === 1019)!
-    expect(r.status).toBe('release_scheduled')
-    return { engine, r, dev: user(engine.state, 'u-choi') }
-  }
-
-  it('refuses a date before today in Seoul', () => {
-    const { engine, r, dev } = scheduled()
-    let error: unknown
-    try {
-      engine.updateRelease(dev, r.id, { scheduledDate: '2026-11-01' }, EARLY)
-    } catch (e) {
-      error = e
-    }
-    expect(error).toBeInstanceOf(HttpError)
-    expect((error as HttpError).status).toBe(400)
-    expect((error as HttpError).key).toBe('releaseDateInPast')
-    expect((error as HttpError).params).toEqual({ today: '2026-11-02' })
-  })
-
-  it('accepts today and later', () => {
-    const { engine, r, dev } = scheduled()
-    expect(
-      engine.updateRelease(dev, r.id, { scheduledDate: '2026-11-02' }, EARLY).release?.scheduledDate,
-    ).toBe('2026-11-02')
-  })
-
-  it('lets a passed date be sent again unchanged, e.g. with a new note', () => {
-    const { engine, r, dev } = scheduled()
-    engine.updateRelease(dev, r.id, { scheduledDate: '2026-11-03' }, EARLY)
-    const later = new Date('2026-11-05T03:00:00.000Z')
-    expect(() =>
-      engine.updateRelease(dev, r.id, { scheduledDate: '2026-11-03', note: 'QA' }, later),
-    ).not.toThrow()
-    expect(() => engine.updateRelease(dev, r.id, { scheduledDate: '2026-11-04' }, later)).toThrow(HttpError)
-  })
-
-  it('explains the refusal in both languages, with the date as people read it', () => {
-    expect(errorText('ko', 'releaseDateInPast', { today: '2026-11-02' })).toBe(
-      '배포 예정일은 오늘(본사 기준 11월 2일 (월)) 이후로 정해 주세요.',
-    )
-    expect(errorText('en', 'releaseDateInPast', { today: '2026-11-02' })).toBe(
-      'The release date cannot be in the past. Today is Mon, Nov 2 at the head office.',
-    )
-  })
-
-  it('tells the requester the planned date as people read it', () => {
-    expect(renderNotification('ko', 'releaseDateSet', { date: '2026-11-05' }, 1024)).toEqual({
-      title: '[#1024] 배포 예정일이 정해졌습니다',
-      body: '11월 5일 (목)에 반영할 예정입니다.',
-    })
-    expect(renderNotification('en', 'releaseDateSet', { date: '2026-11-05' }).body).toBe(
-      'Planned to go live on Thu, Nov 5.',
-    )
-    // A calendar date: the same day wherever the server runs.
-    expect(readableDate('en', '2026-12-31')).toBe('Thu, Dec 31')
-    expect(readableDate('ko', 'soon')).toBe('soon')
-  })
-})
-
-describe('release dates through the API', () => {
-  const t = createTestApi(new Date('2026-11-01T16:00:00.000Z'))
-  let token: string | null = null
-  configureClient({ getToken: () => token, onUnauthorized: () => {} })
-  beforeAll(() => t.server.listen({ onUnhandledFrame: 'error' }))
-  afterAll(() => t.server.close())
-
-  it('answers 400 with the head-office date', async () => {
-    token = (await call(api.login, { body: { email: 'dev1@example.com', password: DEMO_PASSWORD } })).token
-    const err = await call(api.updateRelease, {
-      params: { id: 1019 },
-      body: { scheduledDate: '2026-11-01' },
-    }).then(
-      () => null,
-      (e: unknown) => e,
-    )
-    expect(err).toBeInstanceOf(ApiError)
-    expect((err as ApiError).status).toBe(400)
-    expect((err as ApiError).code).toBe('bad_request')
-    expect((err as ApiError).message).toContain('11월 2일 (월)')
   })
 })

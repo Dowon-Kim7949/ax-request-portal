@@ -1,4 +1,4 @@
-/** Panels for the responsible developer: report, decision, AI work, regression, release. */
+/** Panels for the responsible developer: report, decision, AI work, regression. */
 import {
   Bot,
   Check,
@@ -8,7 +8,6 @@ import {
   FileCode2,
   FlaskConical,
   GitPullRequestArrow,
-  Info,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -19,8 +18,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { errorText } from '@/api/error-text'
-import { useTransition, useUpdateRegression, useUpdateRelease } from '@/api/queries'
-import { useHqCalendarNote } from '@/app/time-zone'
+import { useTransition, useUpdateRegression } from '@/api/queries'
 import { ModelName } from '@/components/ai/ai'
 import { Badge, type BadgeTone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -38,11 +36,10 @@ import type {
 } from '@/domain/model'
 import { cn } from '@/lib/cn'
 import { formatKrw } from '@/lib/format'
-import { hqToday } from '@/lib/time-zone'
-import { releaseDateMissing, uncheckedAssumptions } from '@/domain/lifecycle'
+import { uncheckedAssumptions } from '@/domain/lifecycle'
 import { isSafeUrl } from '@/domain/url'
 import { useAiRunLimit } from './ai-limit'
-import { FeedbackBadge, PreviewImages } from './preview-panels'
+import { PreviewImages } from './preview-panels'
 import { AiRunLimitReason } from './ai-usage-card'
 
 function reviewTerm(project: Project | undefined): 'MR' | 'PR' {
@@ -332,17 +329,9 @@ export function DecisionCard({
   const limit = useAiRunLimit(request)
   const limitId = useId()
   const rerun = request.status === 'changes_requested'
-  const failed = request.verification.filter((c) => c.result === 'failed')
-  const [memo, setMemo] = useState(() =>
-    rerun
-      ? failed
-          .map((c) => {
-            const text = request.acceptanceCriteria.find((a) => a.id === c.criterionId)?.text
-            return `- ${text}${c.note ? `: ${c.note}` : ''}`
-          })
-          .join('\n')
-      : '',
-  )
+  // Why it came back: the requester's problem, or why the merge failed.
+  const sentBack = rerun ? request.timeline.findLast((e) => e.to === 'changes_requested') : undefined
+  const [memo, setMemo] = useState(() => sentBack?.note ?? '')
   // null until edited: the sheet then shows the report's open questions (or one empty row).
   const [edited, setQuestions] = useState<string[] | null>(null)
   const questions = edited ?? (askPrefill.length ? askPrefill : [''])
@@ -369,17 +358,12 @@ export function DecisionCard({
         <CardTitle>{t('decide.title')}</CardTitle>
       </CardHeader>
 
-      {rerun && failed.length ? (
+      {sentBack?.note ? (
         <div className="mb-3 rounded-2xl bg-danger-50 px-4 py-3 text-sm">
-          <p className="mb-1 font-bold text-danger-fg">{t('decide.failedChecks')}</p>
-          <ul className="flex flex-col gap-1 text-ink-700">
-            {failed.map((c) => (
-              <li key={c.criterionId}>
-                · {request.acceptanceCriteria.find((a) => a.id === c.criterionId)?.text}
-                {c.note ? <span className="text-ink-500"> — {c.note}</span> : null}
-              </li>
-            ))}
-          </ul>
+          <p className="mb-1 font-bold text-danger-fg">
+            {t(sentBack.event === 'releaseFailed' ? 'decide.releaseFailed' : 'decide.failedChecks')}
+          </p>
+          <p className="whitespace-pre-line text-ink-700">{sentBack.note}</p>
         </div>
       ) : null}
 
@@ -597,30 +581,22 @@ export function WorkPanel({
   const limit = useAiRunLimit(request)
   const limitId = useId()
   const [reviseOpen, setReviseOpen] = useState(false)
-  const [approveAnyway, setApproveAnyway] = useState(false)
-  const [note, setNote] = useState('')
+  // What failed in the test on the preview, to start the revision note from.
+  const failedText = request.verification
+    .filter((v) => v.result === 'failed')
+    .map((v) => {
+      const text = request.acceptanceCriteria.find((c) => c.id === v.criterionId)?.text ?? v.criterionId
+      return `- ${v.note ? `${text}: ${v.note}` : text}`
+    })
+    .join('\n')
+  // null until typed: the note follows the failures. Opening the sheet saves the test's
+  // last note (the textarea loses focus), so they may arrive a moment after it opens.
+  const [typed, setNote] = useState<string | null>(null)
+  const note = typed ?? failedText
   const work = request.work
   if (!work) return null
-  const feedback = work.previewFeedback
-  const changeAsked = feedback?.verdict === 'needs_change'
 
-  const approve = () =>
-    transition.mutate(
-      { event: 'approveMerge' },
-      {
-        onSuccess: () => {
-          setApproveAnyway(false)
-          toast.success(t('workRun.approved'))
-        },
-        onError: (e) => toast.error(errorText(e, t('errors.generic'))),
-      },
-    )
-  const openRevise = () => {
-    // Start from what the requester asked for in the preview.
-    if (!note && changeAsked && feedback.note) setNote(t('workRun.fromRequester', { note: feedback.note }))
-    setApproveAnyway(false)
-    setReviseOpen(true)
-  }
+  const openRevise = () => setReviseOpen(true)
 
   const term = reviewTerm(project)
   const live = request.status === 'in_progress'
@@ -766,15 +742,14 @@ export function WorkPanel({
                       {t('workRun.openPreview')}
                     </a>
                   ) : null}
-                  <div aria-live="polite">
-                    <p className="flex flex-wrap items-center gap-2 font-semibold text-ink-700">
-                      {t('workRun.requesterFeedback')}
-                      {feedback ? <FeedbackBadge feedback={feedback} /> : null}
-                    </p>
-                    <p className="mt-0.5 text-ink-600">
-                      {feedback ? (feedback.note ?? '') : t('workRun.feedbackWaiting')}
-                    </p>
-                  </div>
+                  {work.preview.expiresAt ? (
+                    <DateTimeText
+                      iso={work.preview.expiresAt}
+                      variant="date"
+                      className="text-ink-500"
+                      sentence={(date) => t('detail.preview.until', { date })}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -784,14 +759,6 @@ export function WorkPanel({
 
       {canReview && request.status === 'code_review' ? (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row-reverse">
-          <Button
-            size="lg"
-            className="sm:flex-1"
-            loading={transition.isPending && transition.variables?.event === 'approveMerge'}
-            onClick={() => (changeAsked ? setApproveAnyway(true) : approve())}
-          >
-            {t('workRun.approve')}
-          </Button>
           {work.mergeRequest && isSafeUrl(work.mergeRequest.url, 'link') ? (
             <Button asChild variant="secondary" size="lg" className="sm:flex-1">
               <a href={work.mergeRequest.url} target="_blank" rel="noreferrer">
@@ -813,27 +780,6 @@ export function WorkPanel({
         </div>
       ) : null}
 
-      <Sheet
-        open={approveAnyway}
-        onOpenChange={setApproveAnyway}
-        title={t('workRun.approveAnywayTitle')}
-        description={t('workRun.approveAnywayBody')}
-        closeLabel={t('common.close')}
-        footer={
-          <>
-            <Button variant="secondary" size="lg" className="flex-1" onClick={openRevise}>
-              {t('workRun.revise')}
-            </Button>
-            <Button size="lg" className="flex-1" loading={transition.isPending} onClick={approve}>
-              {t('workRun.approveAnyway')}
-            </Button>
-          </>
-        }
-      >
-        {feedback?.note ? (
-          <p className="rounded-xl bg-warning-50 px-3.5 py-2.5 text-[15px] text-ink-700">{feedback.note}</p>
-        ) : null}
-      </Sheet>
       {canReview && request.status === 'code_review' && limit.reached ? (
         <div className="mt-2">
           <AiRunLimitReason id={limitId} reason={limit.reason} />
@@ -861,7 +807,7 @@ export function WorkPanel({
                   {
                     onSuccess: () => {
                       setReviseOpen(false)
-                      setNote('')
+                      setNote(null)
                       toast.success(t('workRun.revised'))
                     },
                     onError: fail,
@@ -963,116 +909,5 @@ export function RegressionChecks({
         ))}
       </ul>
     </div>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* Release                                                             */
-/* ------------------------------------------------------------------ */
-
-export function ReleasePanel({ request, canRelease }: { request: WorkRequest; canRelease: boolean }) {
-  const { t } = useTranslation()
-  const update = useUpdateRelease(request.id)
-  const transition = useTransition(request.id)
-  const [date, setDate] = useState(request.release?.scheduledDate ?? '')
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const fail = (e: unknown) => toast.error(errorText(e, t('errors.generic')))
-  // Mirrors the server's guard: a request is released on a planned date.
-  const needsDate = releaseDateMissing(request)
-  const needsDateId = useId()
-  // Release dates are head-office calendar days; the API refuses one before its today.
-  const hqDateNote = useHqCalendarNote('today')
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t('release.title')}</CardTitle>
-      </CardHeader>
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!date) return
-          update.mutate(
-            { scheduledDate: date },
-            { onSuccess: () => toast.success(t('release.saved')), onError: fail },
-          )
-        }}
-      >
-        <Field label={t('release.date')} hint={hqDateNote}>
-          {(p) => (
-            <Input
-              type="date"
-              min={hqToday()}
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              {...p}
-            />
-          )}
-        </Field>
-        <Button
-          type="submit"
-          variant="secondary"
-          block
-          loading={update.isPending}
-          disabled={!date || date === request.release?.scheduledDate}
-        >
-          {t('release.save')}
-        </Button>
-      </form>
-      {canRelease ? (
-        <>
-          <Button
-            size="lg"
-            block
-            className="mt-2"
-            disabled={needsDate}
-            aria-describedby={needsDate ? needsDateId : undefined}
-            onClick={() => setConfirmOpen(true)}
-          >
-            {t('release.markReleased')}
-          </Button>
-          {needsDate ? (
-            <p id={needsDateId} className="mt-1.5 flex gap-1.5 text-[13px] leading-snug text-ink-500">
-              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              {t('release.needDate')}
-            </p>
-          ) : null}
-        </>
-      ) : null}
-      <Sheet
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        title={t('release.releasedTitle')}
-        description={t('release.releasedBody')}
-        closeLabel={t('common.close')}
-        footer={
-          <>
-            <Button variant="secondary" size="lg" className="flex-1" onClick={() => setConfirmOpen(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              size="lg"
-              className="flex-1"
-              loading={transition.isPending}
-              onClick={() =>
-                transition.mutate(
-                  { event: 'markReleased' },
-                  {
-                    onSuccess: () => {
-                      setConfirmOpen(false)
-                      toast.success(t('release.released'))
-                    },
-                    onError: fail,
-                  },
-                )
-              }
-            >
-              {t('release.markReleased')}
-            </Button>
-          </>
-        }
-      />
-    </Card>
   )
 }

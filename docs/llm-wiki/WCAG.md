@@ -2,11 +2,11 @@
 title: Accessibility (WCAG)
 tags:
   - llm-wiki
-  - verified
-status: verified
+  - needs-review
+status: needs_review
 doc_type: wcag
 project: ax-request-portal
-last_updated: 2026-11-19
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -59,8 +59,6 @@ related:
   - docs/llm-wiki/profiles/frontend.md
 visibility: public
 contains_sensitive_info: false
-reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
 ---
 
 # Accessibility (WCAG)

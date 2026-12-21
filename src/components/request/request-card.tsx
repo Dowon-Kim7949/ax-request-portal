@@ -73,9 +73,6 @@ function RequestDates({ request }: { request: WorkRequestSummary }) {
     request.desiredDate
       ? { key: 'wanted', date: request.desiredDate, label: 'requests.wantedBy' as const }
       : null,
-    request.scheduledDate
-      ? { key: 'release', date: request.scheduledDate, label: 'requests.releaseOn' as const }
-      : null,
   ].filter((d) => d !== null)
   if (!dates.length) return null
 

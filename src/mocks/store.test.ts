@@ -210,20 +210,27 @@ describe('saving', () => {
   it('keeps each person’s newest notifications only', () => {
     const store = createMockStore({ ...OPTS, storage: null, now: () => NOW })
     const engine = store.engine
-    const requester = kim(engine.state)
-    // #1024 is in code review with a preview; each reaction notifies the responsible developers.
+    // #1022 waits for its requester's answer: each answer and each new question notifies someone.
+    const developer = engine.state.users.find((u) => u.id === 'u-jung')!
+    const asker = engine.state.users.find((u) => u.id === 'u-lee')!
     for (let i = 0; i < NOTIFICATIONS_PER_USER_MAX + 15; i++) {
-      engine.previewFeedback(
-        requester,
-        1024,
-        { verdict: 'needs_change', note: `${i}` },
-        new Date(NOW.getTime() + i * 1000),
+      const at = new Date(NOW.getTime() + i * 60_000)
+      engine.transition(asker, 1022, { event: 'provideInfo', answer: `${i}` }, at, 'ko')
+      // The AI rewrites the report; the developer asks again.
+      engine.advanceRequest(1022, new Date(at.getTime() + 30_000), 'ko')
+      engine.transition(
+        developer,
+        1022,
+        { event: 'requestInfo', questions: [`q${i}`] },
+        new Date(at.getTime() + 40_000),
+        'ko',
       )
     }
-    const forDev = engine.state.notifications.filter((n) => n.userId === 'u-choi')
-    expect(forDev).toHaveLength(NOTIFICATIONS_PER_USER_MAX)
-    expect(forDev.some((n) => n.params.note === `${NOTIFICATIONS_PER_USER_MAX + 14}`)).toBe(true)
-    expect(forDev.some((n) => n.params.note === '0')).toBe(false)
+    const forAsker = engine.state.notifications.filter((n) => n.userId === 'u-lee')
+    expect(forAsker).toHaveLength(NOTIFICATIONS_PER_USER_MAX)
+    // The newest stay: the last question asked, not the first.
+    expect(forAsker.some((n) => n.params.questions === `q${NOTIFICATIONS_PER_USER_MAX + 14}`)).toBe(true)
+    expect(forAsker.some((n) => n.params.questions === 'q0')).toBe(false)
     // Other people's notifications are untouched.
     expect(engine.state.notifications.some((n) => n.userId === 'u-kim')).toBe(true)
   })

@@ -24,6 +24,32 @@ contains_sensitive_info: false
 
 This is an append-only change log. Do not edit existing entries; add new changes at the top.
 
+## 2026-12-21 - Three human steps: the developer tests the preview, the requester's confirmation puts it live
+
+- status: needs_review
+- actor: claude-code
+- scope: code, docs
+- changed:
+  - src/domain/lifecycle.ts (`approveWork` replaces `approveMerge` and carries the test checklist; `confirmResult` → `releasing`; system events `released` / `releaseFailed`; `markReleased`, guards `criteriaOneFailed` / `releaseUnscheduled` and `releaseDateMissing` removed; `reportIssue { note }`; turn `system`; `SELF_CONFIRM`, `selfConfirms`), src/domain/lifecycle-document.ts, docs/lifecycle.json (`selfConfirm`)
+  - src/domain/model.ts (`releasing` replaces `release_scheduled`; `Release { approvedSha, releasedAt, commit }`; `ProjectRepository.previewUrl`; `mergeRequest.headSha`; `PreviewFeedback` and the summary's `scheduledDate` removed; `DashboardSummary.dueSoon` replaces `upcomingReleases`), src/api/contract.ts (`sendPreviewFeedback`, `updateRelease` removed; `saveVerification` is the developer's), docs/openapi.json (45 endpoints)
+  - src/mocks/engine.ts, ai.ts, copy.ts, handlers.ts, seed.ts, browser.ts (the merge after `confirmResult`, `mergeSeconds`, `previewUrlFor`, `fakeSha`, `mergeRefusal`, STATE_VERSION 10), src/config/ (`workflow.scopeCheck` off by default, `mock.mergeSeconds`)
+  - src/features/detail/ (`TestChecklistCard`, `ConfirmResultCard`, `ReleaseCard`; `VerificationCard`, `PreviewCard`, `ReleasePanel` removed; `DecisionCard` shows why a request came back), src/features/admin/projects-page.tsx (preview URL), dashboard, schedule, src/components/request/, src/api/queries.ts (`releasing` polls), src/i18n/
+  - tests: src/domain/lifecycle.test.ts, src/mocks/fewer-steps.test.ts, src/features/detail/scope-panels.test.tsx and the existing unit and e2e specs
+  - README.md, README.ko.md
+  - docs/llm-wiki: domains/00_overview, 03_dashboard, 04_detail, 05_home, 07_notifications, 08_requests, 09_schedule, 12_work, ARCHITECTURE_CONVENTIONS, COMPONENT_INVENTORY, DOMAIN_FEATURES, E2E_WORKFLOWS, GLOSSARY, project-profile
+  - docs/llm-wiki: WCAG, domains 01, 02, 06, 10, 11, 13 (status only)
+- summary:
+  - People act three times: the developer approves the work (`runWork`), tests every acceptance criterion on the merge request's preview and approves (`approveWork`), and the requester confirms (`confirmResult`). The confirmation moves the request to `releasing`; the backend merges the merge request (which deploys it) and applies `released`, or `releaseFailed` with the reason, which hands it back to the developer. Nobody schedules a release.
+  - The approval pins the merge request's head (`release.approvedSha`); the merge goes through only while the head is still that commit.
+  - On a developer's own request the approval confirms it too, in the same operation (`selfConfirm` in docs/lifecycle.json).
+  - The preview is the repository CI's deployment of each pull request, at the project's `repository.previewUrl` (`{pr}`, `{branch}`), so several requests can be tested at once.
+  - The scope check stays, off by default. The schedule shows the day each request went live and the wanted-by day of open ones; the dashboard lists open requests wanted within the week.
+- evidence:
+  - src/domain/lifecycle.ts, src/mocks/engine.ts, src/mocks/fewer-steps.test.ts, e2e/lifecycle.spec.ts
+- caveats:
+  - The scope-check screens are no longer reached in the demo (it runs with the check off); `src/features/detail/scope-panels.test.tsx` covers them through the mock API instead of the e2e specs.
+  - The README screenshots under docs/images still show the earlier screens until `README_IMAGES=1 npx playwright test e2e/readme-images.spec.ts` is run again.
+
 ## 2026-11-27 - A project names the branch the AI works from
 
 - status: needs_review

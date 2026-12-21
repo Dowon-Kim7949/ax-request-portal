@@ -85,8 +85,17 @@ export const ProjectRepository = named(
     provider: VcsProvider,
     url: WebUrl.describe('Absolute http(s) URL'),
     branch: BranchName.optional().describe(
-      'Branch the AI reads, works from and opens pull requests into; without one, the repository default branch',
+      'Branch the AI reads, works from and opens pull requests into; without one, the repository default branch. A pull request is merged into it once the requester confirms the result, so it is the branch that deploys to production.',
     ),
+    previewUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .regex(/^https?:\/\/\S+$/)
+      .optional()
+      .describe(
+        "Where the repository's CI deploys each pull request for testing: an http(s) URL in which {pr} is the pull request number and {branch} its branch, e.g. https://preview.example.com/pr-{pr}/",
+      ),
   }),
   'Where a project keeps its code',
 )
@@ -294,7 +303,7 @@ export const RequestStatus = named(
     'code_review',
     'verification',
     'changes_requested',
-    'release_scheduled',
+    'releasing',
     'done',
     'cancelled',
   ]),
@@ -448,24 +457,9 @@ export const WorkPreview = named(
       .max(6),
     expiresAt: Timestamp.optional(),
   }),
-  'What the requester can look at before the merge. Filled by CI or the coding agent; costs no AI.',
+  "Where the developer tests the change before it is merged: the pull request's preview deployment from the project's preview URL. Filled by CI or the coding agent; costs no AI.",
 )
 export type WorkPreview = z.infer<typeof WorkPreview>
-
-export const PreviewVerdict = named('PreviewVerdict', z.enum(['looks_good', 'needs_change']))
-export type PreviewVerdict = z.infer<typeof PreviewVerdict>
-
-export const PreviewFeedback = named(
-  'PreviewFeedback',
-  z.object({
-    at: Timestamp,
-    by: z.string(),
-    verdict: PreviewVerdict,
-    note: z.string().optional(),
-  }),
-  "The requester's reaction to the preview. Advisory: the developer still decides on the merge.",
-)
-export type PreviewFeedback = z.infer<typeof PreviewFeedback>
 
 export const WorkRun = named(
   'WorkRun',
@@ -488,6 +482,11 @@ export const WorkRun = named(
         filesChanged: z.int().nonnegative(),
         additions: z.int().nonnegative(),
         deletions: z.int().nonnegative(),
+        headSha: z
+          .string()
+          .regex(/^[0-9a-f]{7,64}$/)
+          .optional()
+          .describe('Commit at the head of the merge request when the run ended'),
       })
       .optional(),
     tests: z
@@ -504,7 +503,6 @@ export const WorkRun = named(
       .describe('Wiki docs edited in the same merge request; always pending human review'),
     summary: z.string().optional(),
     preview: WorkPreview.optional(),
-    previewFeedback: PreviewFeedback.optional().describe('Reset with every new run'),
     costKrw: z.number().nonnegative().optional(),
     agent: z
       .object({ provider: AiProvider, model: z.string(), runtime: AiRuntime })
@@ -526,7 +524,7 @@ export const RegressionCheck = named(
 export type RegressionCheck = z.infer<typeof RegressionCheck>
 
 /* ------------------------------------------------------------------ */
-/* Verification (QA checklist) and release                             */
+/* Test checklist and release                                          */
 /* ------------------------------------------------------------------ */
 
 export const CriterionCheck = named(
@@ -542,10 +540,23 @@ export type CriterionCheck = z.infer<typeof CriterionCheck>
 export const Release = named(
   'Release',
   z.object({
-    scheduledDate: CalendarDate.optional(),
-    releasedAt: Timestamp.optional(),
-    note: z.string().max(500).optional(),
+    approvedSha: z
+      .string()
+      .regex(/^[0-9a-f]{7,64}$/)
+      .optional()
+      .describe(
+        'Head commit of the merge request the developer approved; the merge goes through only while the head is still this commit',
+      ),
+    releasedAt: Timestamp.optional().describe(
+      'When the merge request was merged, which starts the production deploy',
+    ),
+    commit: z
+      .string()
+      .regex(/^[0-9a-f]{7,64}$/)
+      .optional()
+      .describe('The merge commit'),
   }),
+  'The merge that releases the change, made by the backend once the requester confirms the result',
 )
 export type Release = z.infer<typeof Release>
 
@@ -626,7 +637,11 @@ export const WorkRequest = named(
       .describe('Scope the requester confirmed (or is asked to); the developer and the AI work from it'),
     work: WorkRun.optional(),
     regression: z.array(RegressionCheck),
-    verification: z.array(CriterionCheck),
+    verification: z
+      .array(CriterionCheck)
+      .describe(
+        "The developer's test of each acceptance criterion on the preview; reset when a run finishes",
+      ),
     release: Release.optional(),
     timeline: z.array(TimelineEntry),
     aiUsage: RequestAiUsage.optional().describe('Returned only to users with report:read'),
@@ -650,7 +665,6 @@ export const WorkRequestSummary = named(
   }).extend({
     verdict: ReportVerdict.optional(),
     workPhase: WorkPhase.optional(),
-    scheduledDate: CalendarDate.optional(),
   }),
 )
 export type WorkRequestSummary = z.infer<typeof WorkRequestSummary>
@@ -748,7 +762,7 @@ export const DashboardSummary = named(
         'Received in the previous month over the same span of days (month-to-date while `month` is in progress)',
       ),
     inProgress: z.int().nonnegative().describe('Open right now, regardless of `month`'),
-    delayed: z.int().nonnegative().describe('Open right now and past the desired or scheduled date'),
+    delayed: z.int().nonnegative().describe('Open right now and past the desired date'),
     done: z.int().nonnegative().describe('Released during `month`'),
     avgLeadTimeDays: z
       .number()
@@ -765,9 +779,9 @@ export const DashboardSummary = named(
     byProject: z.array(
       z.object({ projectId: z.string(), done: z.int().nonnegative(), inProgress: z.int().nonnegative() }),
     ),
-    upcomingReleases: z.array(
-      z.object({ date: CalendarDate, projectId: z.string(), requestIds: z.array(z.int().positive()) }),
-    ),
+    dueSoon: z
+      .array(z.object({ date: CalendarDate, projectId: z.string(), requestIds: z.array(z.int().positive()) }))
+      .describe('Open requests whose desired date falls in the next seven days, by date and project'),
     attention: z.object({
       infoNeeded: z.int().nonnegative(),
       delayedRequestIds: z.array(z.int().positive()),

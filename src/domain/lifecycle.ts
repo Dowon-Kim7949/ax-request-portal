@@ -2,16 +2,23 @@
  * Request Lifecycle — the single source of truth for which status a request
  * can move to, who may move it, and what the move records.
  *
- *   submitted → reporting(AI) → scope_check → review → in_progress(AI)
- *             → code_review → verification → release_scheduled → done
+ *   submitted → reporting(AI) → review → in_progress(AI) → code_review
+ *             → verification → releasing(system) → done
  *
- *   exceptions: reporting → review directly when there is nothing to confirm
- *                 (out of scope, undetermined, or the scope check is off)
+ * People act three times: the developer approves the work (review), tests
+ * the pull request's preview (code_review), and the requester confirms the
+ * result (verification). The confirmation merges the pull request, which
+ * deploys to production; nobody schedules a release. When the developer is
+ * also the requester, approving the work confirms it too (`selfConfirms`).
+ *
+ *   exceptions: reporting → scope_check → review when the scope check is on
+ *                 (off by default; the requester answers the AI's questions)
  *               scope_check → reporting (requester asks for another reading)
  *               review → info_needed → reporting (report is rewritten)
  *               review | info_needed → rejected
  *               code_review → in_progress (developer asks the AI to revise)
  *               verification → changes_requested → in_progress
+ *               releasing → changes_requested (the merge failed)
  *               submitted..info_needed → cancelled (requester withdraws)
  *
  * The mock API applies these rules; a real backend should port this file
@@ -54,10 +61,11 @@ export const TRANSITIONS = {
   runWork: { from: ['review', 'changes_requested'], to: 'in_progress', by: 'developer' },
   workFinished: { from: ['in_progress'], to: 'code_review', by: 'ai' },
   requestRevision: { from: ['code_review'], to: 'in_progress', by: 'developer' },
-  approveMerge: { from: ['code_review'], to: 'verification', by: 'developer' },
+  approveWork: { from: ['code_review'], to: 'verification', by: 'developer' },
   reportIssue: { from: ['verification'], to: 'changes_requested', by: 'requester' },
-  confirmResult: { from: ['verification'], to: 'release_scheduled', by: 'requester' },
-  markReleased: { from: ['release_scheduled'], to: 'done', by: 'developer' },
+  confirmResult: { from: ['verification'], to: 'releasing', by: 'requester' },
+  released: { from: ['releasing'], to: 'done', by: 'system' },
+  releaseFailed: { from: ['releasing'], to: 'changes_requested', by: 'system' },
   cancel: {
     from: ['submitted', 'reporting', 'scope_check', 'review', 'info_needed'],
     to: 'cancelled',
@@ -101,10 +109,13 @@ export const TransitionCommand = named(
         .describe("Ids of the report's assumptions the developer confirmed; all of them on the first run"),
     }),
     z.object({ event: z.literal('requestRevision'), note: z.string().trim().min(1).max(2000) }),
-    z.object({ event: z.literal('approveMerge') }),
-    z.object({ event: z.literal('reportIssue'), checks, note: z.string().trim().max(2000).optional() }),
-    z.object({ event: z.literal('confirmResult'), checks }),
-    z.object({ event: z.literal('markReleased') }),
+    z.object({
+      event: z.literal('approveWork'),
+      checks: checks.describe('The test result of every acceptance criterion; all of them must pass'),
+      note: z.string().trim().max(2000).optional().describe('What the developer tells the requester'),
+    }),
+    z.object({ event: z.literal('reportIssue'), note: z.string().trim().min(1).max(2000) }),
+    z.object({ event: z.literal('confirmResult') }),
     z.object({ event: z.literal('cancel'), reason: z.string().trim().max(1000).optional() }),
   ]),
   'Body of POST /requests/{id}/transitions. AI and system events are not accepted from clients.',
@@ -123,11 +134,9 @@ export type LifecycleErrorCode = 'invalid_transition' | 'forbidden' | 'guard_fai
 /** Which rule a `guard_failed` broke, so the caller can explain it. */
 export const GUARD_NAMES = [
   'criteriaAllPassed',
-  'criteriaOneFailed',
   'assumptionsUnchecked',
   'scopeUnanswered',
   'scopeRevisionsUsed',
-  'releaseUnscheduled',
 ] as const
 export type GuardName = (typeof GUARD_NAMES)[number]
 
@@ -136,12 +145,10 @@ export type GuardName = (typeof GUARD_NAMES)[number]
  * docs/lifecycle.json, so a backend knows which rules to port.
  */
 export const GUARD_EVENTS: Record<GuardName, LifecycleEvent> = {
-  criteriaAllPassed: 'confirmResult',
-  criteriaOneFailed: 'reportIssue',
+  criteriaAllPassed: 'approveWork',
   assumptionsUnchecked: 'runWork',
   scopeUnanswered: 'approveScope',
   scopeRevisionsUsed: 'reviseScope',
-  releaseUnscheduled: 'markReleased',
 }
 
 export class LifecycleError extends Error {
@@ -170,7 +177,7 @@ export function isTerminal(status: RequestStatus): boolean {
 }
 
 /** Whose move it is. Drives "my turn" lists, dashboards and notifications. */
-export type Turn = 'requester' | 'developer' | 'ai' | 'none'
+export type Turn = 'requester' | 'developer' | 'ai' | 'system' | 'none'
 
 const TURN: Record<RequestStatus, Turn> = {
   submitted: 'ai',
@@ -183,7 +190,7 @@ const TURN: Record<RequestStatus, Turn> = {
   code_review: 'developer',
   verification: 'requester',
   changes_requested: 'developer',
-  release_scheduled: 'developer',
+  releasing: 'system',
   done: 'none',
   cancelled: 'none',
 }
@@ -207,7 +214,7 @@ const STAGE: Record<RequestStatus, Stage | null> = {
   code_review: 'work',
   changes_requested: 'work',
   verification: 'verification',
-  release_scheduled: 'release',
+  releasing: 'release',
   done: 'done',
   cancelled: null,
 }
@@ -227,7 +234,7 @@ export type RequesterStatus =
   | 'working'
   | 'please_check'
   | 'fixing'
-  | 'release_scheduled'
+  | 'releasing'
   | 'done'
   | 'rejected'
   | 'cancelled'
@@ -243,7 +250,7 @@ const REQUESTER_STATUS: Record<RequestStatus, RequesterStatus> = {
   code_review: 'working',
   verification: 'please_check',
   changes_requested: 'fixing',
-  release_scheduled: 'release_scheduled',
+  releasing: 'releasing',
   done: 'done',
   cancelled: 'cancelled',
 }
@@ -290,12 +297,25 @@ export function availableEvents(ctx: TransitionContext): UserEvent[] {
   return USER_EVENTS.filter((e) => canTransition(ctx.request.status, e) && isAuthorized(e, ctx))
 }
 
+/**
+ * The event a backend applies right after another one, for the same person, in
+ * the same operation: a developer who approves the work on their own request
+ * has nobody else to ask, so the approval confirms the result too.
+ */
+export const SELF_CONFIRM = { after: 'approveWork', then: 'confirmResult' } as const
+
+/** Whether `SELF_CONFIRM` applies: the person who approved the work is the requester. */
+export function selfConfirms(request: Pick<WorkRequest, 'requesterId'>, userId: string): boolean {
+  return request.requesterId === userId
+}
+
 /* ------------------------------------------------------------------ */
 /* Applying a transition                                               */
 /* ------------------------------------------------------------------ */
 
 type SystemEvent = Exclude<LifecycleEvent, UserEvent>
-export type AnyCommand = TransitionCommand | { event: SystemEvent }
+/** AI and system events; `note` is kept on the timeline (why a merge failed). */
+export type AnyCommand = TransitionCommand | { event: SystemEvent; note?: string }
 
 export interface ApplyOptions {
   actor: Actor
@@ -331,30 +351,14 @@ export function unansweredScopeQuestions(
     .map((q) => q.id)
 }
 
-/**
- * A request is marked released only on a planned date, so the schedule, the
- * dashboard and the requester's notice all have the day it went out.
- */
-export function releaseDateMissing(request: Pick<WorkRequest, 'release'>): boolean {
-  return !request.release?.scheduledDate
-}
-
 function assertGuards(request: WorkRequest, command: AnyCommand): void {
-  if (command.event === 'confirmResult' || command.event === 'reportIssue') {
+  if (command.event === 'approveWork') {
     const byId = new Map(command.checks.map((c) => [c.criterionId, c.result]))
-    const results = request.acceptanceCriteria.map((c) => byId.get(c.id) ?? 'pending')
-    if (command.event === 'confirmResult' && results.some((r) => r !== 'passed')) {
+    if (request.acceptanceCriteria.some((c) => byId.get(c.id) !== 'passed')) {
       throw new LifecycleError(
         'guard_failed',
-        'Every acceptance criterion must pass before confirming.',
+        'Every acceptance criterion must pass on the preview before approving.',
         'criteriaAllPassed',
-      )
-    }
-    if (command.event === 'reportIssue' && !results.includes('failed')) {
-      throw new LifecycleError(
-        'guard_failed',
-        'Mark at least one acceptance criterion as failed.',
-        'criteriaOneFailed',
       )
     }
   }
@@ -373,13 +377,6 @@ function assertGuards(request: WorkRequest, command: AnyCommand): void {
       'guard_failed',
       'Confirm every assumption in the report before the AI starts work.',
       'assumptionsUnchecked',
-    )
-  }
-  if (command.event === 'markReleased' && releaseDateMissing(request)) {
-    throw new LifecycleError(
-      'guard_failed',
-      'Set the planned release date before marking the request released.',
-      'releaseUnscheduled',
     )
   }
 }
@@ -461,27 +458,33 @@ export function applyTransition(request: WorkRequest, command: AnyCommand, opts:
       note = instructions
       break
     }
-    case 'approveMerge':
+    case 'workFinished':
+      // A new build: the developer tests every criterion again.
       next.verification = request.acceptanceCriteria.map((c) => ({ criterionId: c.id, result: 'pending' }))
       break
-    case 'reportIssue':
+    case 'approveWork': {
       next.verification = normalizeChecks(request, command.checks)
+      const sha = request.work?.mergeRequest?.headSha
+      next.release = sha ? { approvedSha: sha } : {}
       note = command.note
       break
-    case 'confirmResult':
-      next.verification = normalizeChecks(request, command.checks)
-      next.release = { ...request.release }
+    }
+    case 'reportIssue':
+      note = command.note
       break
-    case 'markReleased':
+    case 'released':
       next.release = { ...request.release, releasedAt: at }
       break
     case 'cancel':
       note = command.reason
       break
+    case 'releaseFailed':
+      note = command.note
+      break
     case 'startReport':
     case 'reportReady':
     case 'scopeReady':
-    case 'workFinished':
+    case 'confirmResult':
       break
   }
 

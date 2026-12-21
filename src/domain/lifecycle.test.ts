@@ -7,9 +7,10 @@ import {
   isAuthorized,
   isTerminal,
   LifecycleError,
-  releaseDateMissing,
   requesterStatusOf,
   scopeRevisionsLeft,
+  SELF_CONFIRM,
+  selfConfirms,
   stageOf,
   TERMINAL_STATUSES,
   TRANSITIONS,
@@ -35,6 +36,14 @@ const opts = (actor: User | 'ai' | 'system' = 'system') => ({
 })
 
 const ctx = (u: User, r: WorkRequest) => ({ user: u, request: r, project })
+
+const MR = {
+  number: 57,
+  url: 'https://github.com/example/portal/pull/57',
+  filesChanged: 3,
+  additions: 40,
+  deletions: 2,
+}
 
 describe('transition table', () => {
   it('reaches every status from submitted', () => {
@@ -71,6 +80,8 @@ describe('transition table', () => {
     expect(turnOf('info_needed')).toBe('requester')
     expect(turnOf('verification')).toBe('requester')
     expect(turnOf('code_review')).toBe('developer')
+    expect(turnOf('releasing')).toBe('system')
+    expect(stageOf('releasing')).toBe('release')
   })
 
   it('collapses technical states into plain-language requester labels', () => {
@@ -84,14 +95,41 @@ describe('transition table', () => {
     expect(stageOf('scope_check')).toBe('review')
     expect(requesterStatusOf('code_review')).toBe('working')
     expect(requesterStatusOf('verification')).toBe('please_check')
+    expect(requesterStatusOf('releasing')).toBe('releasing')
   })
 
   it('exposes only human events to clients', () => {
     expect([...USER_EVENTS].sort()).toEqual(
       ALL_EVENTS.filter(
-        (e) => !['startReport', 'reportReady', 'scopeReady', 'workFinished'].includes(e),
+        (e) =>
+          !['startReport', 'reportReady', 'scopeReady', 'workFinished', 'released', 'releaseFailed'].includes(
+            e,
+          ),
       ).sort(),
     )
+  })
+
+  it('asks people to act three times on the way to done, with the scope check off', () => {
+    const path: LifecycleEvent[] = [
+      'startReport',
+      'reportReady',
+      'runWork',
+      'workFinished',
+      'approveWork',
+      'confirmResult',
+      'released',
+    ]
+    let status: RequestStatus = 'submitted'
+    for (const event of path) {
+      expect(canTransition(status, event), `${status} ${event}`).toBe(true)
+      status = TRANSITIONS[event].to
+    }
+    expect(status).toBe('done')
+    expect(path.filter((e) => (USER_EVENTS as readonly string[]).includes(e))).toEqual([
+      'runWork',
+      'approveWork',
+      'confirmResult',
+    ])
   })
 })
 
@@ -125,8 +163,15 @@ describe('authorization', () => {
     expect(isAuthorized('runWork', ctx(people.requester, r))).toBe(false)
   })
 
-  it('never lets a person trigger AI or system events', () => {
-    for (const event of ['startReport', 'reportReady', 'scopeReady', 'workFinished'] as const) {
+  it('never lets a person trigger AI or system events, the merge included', () => {
+    for (const event of [
+      'startReport',
+      'reportReady',
+      'scopeReady',
+      'workFinished',
+      'released',
+      'releaseFailed',
+    ] as const) {
       expect(isAuthorized(event, ctx(people.admin, request(TRANSITIONS[event].from[0])))).toBe(false)
     }
   })
@@ -149,7 +194,21 @@ describe('authorization', () => {
       'confirmResult',
     ])
     expect(availableEvents(ctx(people.executive, request('verification')))).toEqual([])
+    expect(availableEvents(ctx(people.owner, request('code_review')))).toEqual([
+      'requestRevision',
+      'approveWork',
+    ])
+    expect(availableEvents(ctx(people.requester, request('code_review')))).toEqual([])
+    expect(availableEvents(ctx(people.owner, request('releasing')))).toEqual([])
+    expect(availableEvents(ctx(people.requester, request('releasing')))).toEqual([])
     expect(availableEvents(ctx(people.owner, request('done')))).toEqual([])
+  })
+
+  it("chains the requester's confirmation onto a developer's approval of their own request", () => {
+    expect(SELF_CONFIRM).toEqual({ after: 'approveWork', then: 'confirmResult' })
+    expect(TRANSITIONS[SELF_CONFIRM.after].to).toBe(TRANSITIONS[SELF_CONFIRM.then].from[0])
+    expect(selfConfirms(request('code_review'), people.requester.id)).toBe(true)
+    expect(selfConfirms(request('code_review'), people.owner.id)).toBe(false)
   })
 })
 
@@ -170,28 +229,31 @@ describe('applyTransition', () => {
     })
 
     r = applyTransition(r, { event: 'workFinished' }, opts('ai'))
-    r = applyTransition(r, { event: 'approveMerge' }, opts(people.owner))
-    expect(r.status).toBe('verification')
     expect(r.verification.map((c) => c.result)).toEqual(['pending', 'pending'])
-
+    // The runner records the pull request's head; the approval pins it.
+    r = { ...r, work: { ...r.work!, mergeRequest: { ...MR, headSha: 'abc1234' } } }
     r = applyTransition(
       r,
       {
-        event: 'confirmResult',
+        event: 'approveWork',
         checks: [
           { criterionId: 'c1', result: 'passed' },
           { criterionId: 'c2', result: 'passed' },
         ],
+        note: '로그인 화면에서 5번 틀려 보세요',
       },
-      opts(people.requester),
+      opts(people.owner),
     )
-    expect(r.status).toBe('release_scheduled')
-    // The developer sets the date (PUT /requests/{id}/release) before marking it released.
-    r = { ...r, release: { ...r.release, scheduledDate: '2026-10-30' } }
-    r = applyTransition(r, { event: 'markReleased' }, opts(people.owner))
+    expect(r.status).toBe('verification')
+    expect(r.verification.map((c) => c.result)).toEqual(['passed', 'passed'])
+    expect(r.release).toEqual({ approvedSha: 'abc1234' })
+
+    r = applyTransition(r, { event: 'confirmResult' }, opts(people.requester))
+    expect(r.status).toBe('releasing')
+    r = applyTransition(r, { event: 'released' }, opts('system'))
 
     expect(r.status).toBe('done')
-    expect(r.release).toMatchObject({ scheduledDate: '2026-10-30' })
+    expect(r.release?.approvedSha).toBe('abc1234')
     expect(r.release?.releasedAt).toBeDefined()
     expect(r.timeline.map((t) => `${t.from}>${t.to}`)).toEqual([
       'submitted>reporting',
@@ -199,9 +261,10 @@ describe('applyTransition', () => {
       'review>in_progress',
       'in_progress>code_review',
       'code_review>verification',
-      'verification>release_scheduled',
-      'release_scheduled>done',
+      'verification>releasing',
+      'releasing>done',
     ])
+    expect(r.timeline[4]?.note).toBe('로그인 화면에서 5번 틀려 보세요')
     expect(r.timeline[2]?.actor).toEqual({ type: 'user', userId: 'dev' })
   })
 
@@ -224,7 +287,7 @@ describe('applyTransition', () => {
     })
   })
 
-  it('sends failed verification back through changes_requested with a new attempt', () => {
+  it("sends the requester's problem back through changes_requested with a new attempt", () => {
     let r = request('verification', {
       work: {
         attempt: 1,
@@ -233,23 +296,31 @@ describe('applyTransition', () => {
         branch: 'ax/request-1024',
       },
     })
-    r = applyTransition(
-      r,
-      { event: 'reportIssue', checks: [{ criterionId: 'c1', result: 'failed', note: '안내가 안 보임' }] },
-      opts(people.requester),
-    )
+    r = applyTransition(r, { event: 'reportIssue', note: '안내가 안 보임' }, opts(people.requester))
     expect(r.status).toBe('changes_requested')
-    expect(r.verification).toEqual([
-      { criterionId: 'c1', result: 'failed', note: '안내가 안 보임' },
-      { criterionId: 'c2', result: 'pending' },
-    ])
+    expect(r.timeline.at(-1)).toMatchObject({ event: 'reportIssue', note: '안내가 안 보임' })
     r = applyTransition(r, { event: 'runWork' }, opts(people.owner))
     expect(r.work?.attempt).toBe(2)
   })
 
+  it('hands a failed merge back to the developer with the reason', () => {
+    const failed = applyTransition(
+      request('releasing'),
+      { event: 'releaseFailed', note: '충돌이 있습니다' },
+      opts('system'),
+    )
+    expect(failed.status).toBe('changes_requested')
+    expect(failed.timeline.at(-1)).toMatchObject({
+      event: 'releaseFailed',
+      actor: { type: 'system' },
+      note: '충돌이 있습니다',
+    })
+    expect(turnOf(failed.status)).toBe('developer')
+  })
+
   it('refuses transitions that are not allowed from the current status', () => {
     expect(() =>
-      applyTransition(request('submitted'), { event: 'approveMerge' }, opts(people.owner)),
+      applyTransition(request('submitted'), { event: 'approveWork', checks: [] }, opts(people.owner)),
     ).toThrow(LifecycleError)
     try {
       applyTransition(request('done'), { event: 'cancel' }, opts(people.requester))
@@ -258,37 +329,26 @@ describe('applyTransition', () => {
     }
   })
 
-  it('enforces checklist guards', () => {
-    const r = request('verification')
-    const confirmWithFailure = () =>
-      applyTransition(
-        r,
-        {
-          event: 'confirmResult',
-          checks: [
-            { criterionId: 'c1', result: 'passed' },
-            { criterionId: 'c2', result: 'failed' },
-          ],
-        },
-        opts(people.requester),
-      )
-    expect(confirmWithFailure).toThrow(expect.objectContaining({ code: 'guard_failed' }))
-
-    const confirmIncomplete = () =>
-      applyTransition(
-        r,
-        { event: 'confirmResult', checks: [{ criterionId: 'c1', result: 'passed' }] },
-        opts(people.requester),
-      )
-    expect(confirmIncomplete).toThrow(expect.objectContaining({ code: 'guard_failed' }))
-
-    const issueWithoutFailure = () =>
-      applyTransition(
-        r,
-        { event: 'reportIssue', checks: [{ criterionId: 'c1', result: 'passed' }] },
-        opts(people.requester),
-      )
-    expect(issueWithoutFailure).toThrow(expect.objectContaining({ code: 'guard_failed' }))
+  it("approves the work only when every criterion passed the developer's test", () => {
+    const r = request('code_review')
+    const approve = (checks: Array<{ criterionId: string; result: 'passed' | 'failed' | 'pending' }>) =>
+      applyTransition(r, { event: 'approveWork', checks }, opts(people.owner))
+    expect(() =>
+      approve([
+        { criterionId: 'c1', result: 'passed' },
+        { criterionId: 'c2', result: 'failed' },
+      ]),
+    ).toThrow(expect.objectContaining({ code: 'guard_failed', guard: 'criteriaAllPassed' }))
+    expect(() => approve([{ criterionId: 'c1', result: 'passed' }])).toThrow(
+      expect.objectContaining({ guard: 'criteriaAllPassed' }),
+    )
+    // Without a recorded head there is nothing pinned, and the merge will refuse.
+    expect(
+      approve([
+        { criterionId: 'c1', result: 'passed' },
+        { criterionId: 'c2', result: 'passed' },
+      ]).release,
+    ).toEqual({})
   })
 
   it('starts the first AI run only after every assumption in the report is confirmed', () => {
@@ -367,27 +427,6 @@ describe('applyTransition', () => {
     expect(() =>
       applyTransition(r, { event: 'reviseScope', note: '한 번 더' }, opts(people.requester)),
     ).toThrow(expect.objectContaining({ guard: 'scopeRevisionsUsed' }))
-  })
-
-  it('marks a request released only once a release date is planned', () => {
-    const unscheduled = request('release_scheduled')
-    expect(releaseDateMissing(unscheduled)).toBe(true)
-    expect(() => applyTransition(unscheduled, { event: 'markReleased' }, opts(people.owner))).toThrow(
-      expect.objectContaining({ code: 'guard_failed', guard: 'releaseUnscheduled' }),
-    )
-    // A note alone is not a date.
-    const noted = request('release_scheduled', { release: { note: '야간 배포' } })
-    expect(() => applyTransition(noted, { event: 'markReleased' }, opts(people.owner))).toThrow(
-      expect.objectContaining({ guard: 'releaseUnscheduled' }),
-    )
-
-    const scheduled = request('release_scheduled', {
-      release: { scheduledDate: '2026-10-30', note: '야간 배포' },
-    })
-    expect(releaseDateMissing(scheduled)).toBe(false)
-    const done = applyTransition(scheduled, { event: 'markReleased' }, opts(people.owner))
-    expect(done.status).toBe('done')
-    expect(done.release).toMatchObject({ scheduledDate: '2026-10-30', note: '야간 배포' })
   })
 
   it('does not mutate the input request', () => {

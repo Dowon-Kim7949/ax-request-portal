@@ -1,10 +1,11 @@
-import { CalendarCheck, CalendarClock, Rocket } from 'lucide-react'
+import { CalendarClock, Rocket } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDirectory } from '@/app/hooks'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { DateTimeText, HqCalendarNote } from '@/components/ui/date-time'
 import type { WorkRequest } from '@/domain/model'
+import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
 import { AttachmentLink } from './attachment-link'
 
@@ -96,22 +97,27 @@ export function RequestContent({ request }: { request: WorkRequest }) {
   )
 }
 
+/** When the change went live: the requester's confirmation merges it, and the merge deploys it. */
 export function ReleaseCard({ request }: { request: WorkRequest }) {
   const { t } = useTranslation()
   const released = request.release?.releasedAt
-  const scheduled = request.release?.scheduledDate
-  const Icon = released ? Rocket : scheduled ? CalendarCheck : CalendarClock
+  const releasing = request.status === 'releasing'
+  const Icon = released || releasing ? Rocket : CalendarClock
   return (
     <Card>
       <CardHeader>
         <CardTitle>{t('detail.release')}</CardTitle>
       </CardHeader>
-      <p className="flex items-start gap-2.5 text-[15px]">
+      <p className="flex items-start gap-2.5 text-[15px]" aria-live="polite">
         <Icon
-          className={released || scheduled ? 'size-5 text-success-fg' : 'size-5 text-ink-400'}
+          className={cn(
+            'size-5',
+            released || releasing ? 'text-success-fg' : 'text-ink-400',
+            releasing && 'animate-pulse',
+          )}
           aria-hidden
         />
-        <span className={released || scheduled ? 'font-semibold' : 'text-ink-500'}>
+        <span className={released || releasing ? 'font-semibold' : 'text-ink-500'}>
           {released ? (
             // A release day is a business day: the head office's, as on the schedule and the dashboard.
             <DateTimeText
@@ -121,15 +127,14 @@ export function ReleaseCard({ request }: { request: WorkRequest }) {
               weekday
               sentence={(date) => t('detail.releasedOn', { date })}
             />
-          ) : scheduled ? (
-            t('detail.scheduledFor', { date: formatDate(scheduled) })
+          ) : releasing ? (
+            t('detail.releasing')
           ) : (
-            t('detail.notScheduled')
+            t('detail.notReleased')
           )}
         </span>
       </p>
-      {request.release?.note ? <p className="mt-2 text-sm text-ink-500">{request.release.note}</p> : null}
-      {released || scheduled ? <HqCalendarNote className="mt-2" /> : null}
+      {released ? <HqCalendarNote className="mt-2" /> : null}
     </Card>
   )
 }

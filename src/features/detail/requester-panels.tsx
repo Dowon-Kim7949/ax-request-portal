@@ -1,23 +1,25 @@
-/** Panels a requester acts on: answer questions, check the result, withdraw. */
-import { Bot, Check, CircleAlert, X } from 'lucide-react'
+/** Panels a requester acts on: answer questions, confirm the result, withdraw. */
+import { Bot, Check, CircleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { errorText } from '@/api/error-text'
-import { useSaveVerification, useTransition } from '@/api/queries'
+import { useTransition } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, Textarea } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/sheet'
 import { requesterStatusOf, turnOf } from '@/domain/lifecycle'
-import type { CriterionCheck, WorkRequest } from '@/domain/model'
+import type { WorkRequest } from '@/domain/model'
 import { cn } from '@/lib/cn'
+import { PreviewImages, PreviewLink } from './preview-panels'
 
 /** What is happening now, in one plain sentence, with a live indicator while the AI works. */
 export function StatusExplainer({ request }: { request: WorkRequest }) {
   const { t } = useTranslation()
   const plain = requesterStatusOf(request.status)
-  const aiNow = turnOf(request.status) === 'ai'
+  // The AI working, or the backend merging: nobody needs to act, something is moving.
+  const aiNow = turnOf(request.status) === 'ai' || turnOf(request.status) === 'system'
   const text = plain === 'reviewing' && aiNow ? t('explain.reviewing_ai') : t(`explain.${plain}`)
   return (
     <div
@@ -97,141 +99,112 @@ export function InfoAnswerCard({ request }: { request: WorkRequest }) {
   )
 }
 
-type Result = CriterionCheck['result']
-
-/** QA checklist: one row per acceptance criterion. Progress is saved as you go. */
-export function VerificationCard({ request }: { request: WorkRequest }) {
+/**
+ * The requester's one decision: the developer has tested the change on its
+ * preview; confirming puts it live, a problem sends it back to the developer.
+ */
+export function ConfirmResultCard({ request }: { request: WorkRequest }) {
   const { t } = useTranslation()
-  const save = useSaveVerification(request.id)
   const transition = useTransition(request.id)
-  const [checks, setChecks] = useState<CriterionCheck[]>(() =>
-    request.acceptanceCriteria.map(
-      (c) =>
-        request.verification.find((v) => v.criterionId === c.id) ?? { criterionId: c.id, result: 'pending' },
-    ),
-  )
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const [issueOpen, setIssueOpen] = useState(false)
   const [issueNote, setIssueNote] = useState('')
+  const fail = (e: unknown) => toast.error(errorText(e, t('errors.generic')))
 
-  const persist = (next: CriterionCheck[]) => {
-    setChecks(next)
-    save.mutate({ checks: next }, { onError: (e) => toast.error(errorText(e, t('errors.generic'))) })
-  }
-  const setResult = (id: string, result: Result) =>
-    persist(
-      checks.map((c) =>
-        c.criterionId === id ? { ...c, result, ...(result === 'passed' ? { note: undefined } : {}) } : c,
-      ),
-    )
-  const setNote = (id: string, note: string) =>
-    setChecks(checks.map((c) => (c.criterionId === id ? { ...c, note } : c)))
-
-  const done = checks.filter((c) => c.result !== 'pending').length
-  const allPassed = checks.every((c) => c.result === 'passed')
-  const anyFailed = checks.some((c) => c.result === 'failed')
+  const work = request.work
+  const previewUrl = work?.preview?.url
+  // The developer's words on approving: the latest approval on the timeline.
+  const developerNote = request.timeline.findLast((e) => e.event === 'approveWork')?.note
+  const passed = request.acceptanceCriteria.filter(
+    (c) => request.verification.find((v) => v.criterionId === c.id)?.result === 'passed',
+  )
 
   return (
-    <Card className="ring-2 ring-brand-500/40">
+    <Card className="ring-2 ring-brand-500/40" aria-labelledby="confirm-title">
       <CardHeader className="items-start">
         <div>
-          <CardTitle>{t('detail.verify.title')}</CardTitle>
-          <p className="mt-1 text-sm text-ink-500">{t('detail.verify.hint')}</p>
+          <CardTitle id="confirm-title">{t('detail.confirm.title')}</CardTitle>
+          <p className="mt-1 text-sm text-ink-500">{t('detail.confirm.lead')}</p>
         </div>
-        <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-bold text-ink-600">
-          {t('detail.verify.progress', { done, total: checks.length })}
-        </span>
       </CardHeader>
 
-      <ol className="flex flex-col gap-3">
-        {request.acceptanceCriteria.map((criterion, i) => {
-          const check = checks.find((c) => c.criterionId === criterion.id)!
-          return (
-            <li key={criterion.id} className="rounded-2xl bg-muted/60 p-3.5 ring-1 ring-line">
-              <p className="mb-3 flex gap-2 text-[15px] font-medium">
-                <span className="text-ink-400">{i + 1}.</span>
-                {criterion.text}
-              </p>
-              <div className="grid grid-cols-2 gap-2" role="group" aria-label={criterion.text}>
-                <button
-                  type="button"
-                  aria-pressed={check.result === 'passed'}
-                  onClick={() => setResult(criterion.id, check.result === 'passed' ? 'pending' : 'passed')}
-                  className={cn(
-                    'flex h-12 items-center justify-center gap-1.5 rounded-xl text-[15px] font-bold ring-1 transition ring-inset',
-                    check.result === 'passed'
-                      ? 'bg-success-600 text-white ring-success-600'
-                      : 'bg-surface text-ink-600 ring-field hover:bg-success-50',
-                  )}
-                >
-                  <Check className="size-4.5" aria-hidden />
-                  {t('detail.verify.pass')}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={check.result === 'failed'}
-                  onClick={() => setResult(criterion.id, check.result === 'failed' ? 'pending' : 'failed')}
-                  className={cn(
-                    'flex h-12 items-center justify-center gap-1.5 rounded-xl text-[15px] font-bold ring-1 transition ring-inset',
-                    check.result === 'failed'
-                      ? 'bg-danger-600 text-white ring-danger-600'
-                      : 'bg-surface text-ink-600 ring-field hover:bg-danger-50',
-                  )}
-                >
-                  <X className="size-4.5" aria-hidden />
-                  {t('detail.verify.fail')}
-                </button>
-              </div>
-              {check.result === 'failed' ? (
-                <Textarea
-                  className="mt-2 min-h-20"
-                  aria-label={t('detail.verify.failNote')}
-                  placeholder={t('detail.verify.failNote')}
-                  value={check.note ?? ''}
-                  onChange={(e) => setNote(criterion.id, e.target.value)}
-                  onBlur={() => persist(checks)}
-                />
-              ) : null}
-            </li>
-          )
-        })}
-      </ol>
+      <div className="flex flex-col gap-3">
+        {work?.summary ? (
+          <div className="rounded-2xl p-3.5 ring-1 ring-line">
+            <p className="mb-1 text-[13px] font-bold text-ink-600">{t('detail.confirm.summary')}</p>
+            <p className="text-[15px]">{work.summary}</p>
+          </div>
+        ) : null}
+        {passed.length ? (
+          <div className="rounded-2xl p-3.5 ring-1 ring-line">
+            <p className="mb-1.5 text-[13px] font-bold text-ink-600">{t('detail.confirm.tested')}</p>
+            <ul className="flex flex-col gap-1 text-[15px]">
+              {passed.map((c) => (
+                <li key={c.id} className="flex items-start gap-1.5">
+                  <Check className="mt-1 size-4 shrink-0 text-success-fg" aria-hidden />
+                  {c.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {developerNote ? (
+          <p className="rounded-xl bg-muted px-3.5 py-2.5 text-[15px] whitespace-pre-line">
+            <span className="font-semibold text-ink-600">{t('detail.confirm.developerNote')}: </span>
+            {developerNote}
+          </p>
+        ) : null}
+        {work?.preview ? <PreviewImages preview={work.preview} /> : null}
+        {previewUrl ? <PreviewLink url={previewUrl} label={t('detail.confirm.openPreview')} /> : null}
+      </div>
 
       <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">
-        <Button
-          size="lg"
-          className="sm:flex-1"
-          disabled={!allPassed}
-          loading={transition.isPending && transition.variables?.event === 'confirmResult'}
-          onClick={() =>
-            transition.mutate(
-              { event: 'confirmResult', checks },
-              {
-                onSuccess: () => toast.success(t('detail.verify.confirmed')),
-                onError: (e) => toast.error(errorText(e, t('errors.generic'))),
-              },
-            )
-          }
-        >
-          {t('detail.verify.confirm')}
+        <Button size="lg" className="sm:flex-1" onClick={() => setConfirmOpen(true)}>
+          {t('detail.confirm.confirm')}
         </Button>
-        <Button
-          size="lg"
-          variant="secondary"
-          className="sm:flex-1"
-          disabled={!anyFailed}
-          onClick={() => setIssueOpen(true)}
-        >
-          {t('detail.verify.report')}
+        <Button size="lg" variant="secondary" className="sm:flex-1" onClick={() => setIssueOpen(true)}>
+          {t('detail.confirm.report')}
         </Button>
       </div>
-      {!allPassed && !anyFailed ? (
-        <p className="mt-2 text-center text-[13px] text-ink-500">{t('detail.verify.needAllPassed')}</p>
-      ) : null}
+
+      <Sheet
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t('detail.confirm.confirmTitle')}
+        description={t('detail.confirm.confirmBody')}
+        closeLabel={t('common.close')}
+        footer={
+          <>
+            <Button variant="secondary" size="lg" className="flex-1" onClick={() => setConfirmOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              size="lg"
+              className="flex-1"
+              loading={transition.isPending}
+              onClick={() =>
+                transition.mutate(
+                  { event: 'confirmResult' },
+                  {
+                    onSuccess: () => {
+                      setConfirmOpen(false)
+                      toast.success(t('detail.confirm.confirmed'))
+                    },
+                    onError: fail,
+                  },
+                )
+              }
+            >
+              {t('detail.confirm.confirmSubmit')}
+            </Button>
+          </>
+        }
+      />
 
       <Sheet
         open={issueOpen}
         onOpenChange={setIssueOpen}
-        title={t('detail.verify.report')}
+        title={t('detail.confirm.report')}
         closeLabel={t('common.close')}
         footer={
           <>
@@ -241,16 +214,18 @@ export function VerificationCard({ request }: { request: WorkRequest }) {
             <Button
               size="lg"
               className="flex-1"
+              disabled={!issueNote.trim()}
               loading={transition.isPending}
               onClick={() =>
                 transition.mutate(
-                  { event: 'reportIssue', checks, ...(issueNote.trim() ? { note: issueNote.trim() } : {}) },
+                  { event: 'reportIssue', note: issueNote.trim() },
                   {
                     onSuccess: () => {
                       setIssueOpen(false)
-                      toast.success(t('detail.verify.reported'))
+                      setIssueNote('')
+                      toast.success(t('detail.confirm.reported'))
                     },
-                    onError: (e) => toast.error(errorText(e, t('errors.generic'))),
+                    onError: fail,
                   },
                 )
               }
@@ -260,20 +235,15 @@ export function VerificationCard({ request }: { request: WorkRequest }) {
           </>
         }
       >
-        <ul className="mb-4 flex flex-col gap-2">
-          {checks
-            .filter((c) => c.result === 'failed')
-            .map((c) => (
-              <li key={c.criterionId} className="rounded-xl bg-danger-50 px-3.5 py-2.5 text-sm">
-                <p className="font-semibold text-danger-fg">
-                  {request.acceptanceCriteria.find((a) => a.id === c.criterionId)?.text}
-                </p>
-                {c.note ? <p className="mt-1 text-ink-700">{c.note}</p> : null}
-              </li>
-            ))}
-        </ul>
-        <Field label={t('detail.verify.reportNote')} optional optionalLabel={t('common.optional')}>
-          {(p) => <Textarea {...p} value={issueNote} onChange={(e) => setIssueNote(e.target.value)} />}
+        <Field label={t('detail.confirm.reportNote')}>
+          {(p) => (
+            <Textarea
+              {...p}
+              placeholder={t('detail.confirm.reportPlaceholder')}
+              value={issueNote}
+              onChange={(e) => setIssueNote(e.target.value)}
+            />
+          )}
         </Field>
       </Sheet>
     </Card>

@@ -2,11 +2,11 @@
 title: My Requests
 tags:
   - llm-wiki
-  - verified
-status: verified
+  - needs-review
+status: needs_review
 doc_type: domain
 project: ax-request-portal
-last_updated: 2026-11-19
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -41,8 +41,6 @@ related:
   - docs/llm-wiki/domains/12_work.md
 visibility: public
 contains_sensitive_info: false
-reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
 ---
 
 # My Requests
@@ -57,7 +55,7 @@ The requester's own list at `/requests` (`request:read:own`), with their saved d
 - Search goes to the server: the box is local state, and 250 ms after typing pauses it becomes `GET /requests?scope=mine&q=` (`q` matches a title substring or an exact `#id`; a leading `#` is stripped). The previous results stay on screen, `aria-busy`, while a new search loads. The filter's counts come from the unsearched list, so they count every request; with an empty box the list and the counts are one query.
 - Empty states differ: no requests at all shows a "new request" call-to-action, an empty filter result says so.
 - The new-request button is hidden below `sm`; phones reach the wizard from the navigation.
-- Cards here do not show the wanted-by or release date (`RequestCard` without `showDates`); the requester sees both on the request page and the release date on the schedule.
+- Cards here do not show the wanted-by date (`RequestCard` without `showDates`); the requester sees it on the request page, and on the schedule with the day each request went live.
 
 ## Saved drafts
 

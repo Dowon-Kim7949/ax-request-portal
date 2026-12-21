@@ -6,10 +6,15 @@ import { createMockStore } from '../mocks/store'
 
 export const TEST_TIMING = { reportSeconds: 6, workSeconds: 20 }
 
-export function createTestApi(start = new Date('2026-11-02T01:00:00.000Z')) {
+/**
+ * Most tests walk every step, so the optional scope check is on unless
+ * `scopeCheck: false` asks for the default flow.
+ */
+export function createTestApi(start = new Date('2026-11-02T01:00:00.000Z'), { scopeCheck = true } = {}) {
   let current = start.getTime()
   const store = createMockStore({
     ...TEST_TIMING,
+    scopeCheck,
     rolePermissions: DEFAULT_ROLE_PERMISSIONS,
     storage: null,
     now: () => new Date(current),

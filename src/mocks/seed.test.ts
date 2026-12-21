@@ -39,8 +39,8 @@ describe('seed data', () => {
       1016: 'rejected',
       1017: 'verification',
       1018: 'cancelled',
-      1019: 'release_scheduled',
-      1020: 'release_scheduled',
+      1019: 'done',
+      1020: 'done',
       1021: 'verification',
       1022: 'info_needed',
       1023: 'changes_requested',
@@ -48,7 +48,7 @@ describe('seed data', () => {
       1025: 'in_progress',
       1026: 'review',
       1027: 'reporting',
-      1028: 'scope_check',
+      1028: 'review',
       1029: 'verification',
     }
     for (const [id, status] of Object.entries(expected))
@@ -67,12 +67,30 @@ describe('seed data', () => {
     expect(r.verification.map((v) => v.criterionId)).toEqual(['c1', 'c2', 'c3'])
   })
 
-  it('asks the requester of #1028 to pick the screen and how far the change goes', () => {
-    const questions = byId(1028).scope?.proposal.questions ?? []
+  it('asks the requester of #1028 to pick the screen and how far the change goes, with the scope check on', () => {
+    const scoped = buildSeedState(NOW, { ...OPTS, scopeCheck: true })
+    const scopedById = (id: number) => scoped.requests.find((r) => r.id === id)!
+    expect(scopedById(1028).status).toBe('scope_check')
+    const questions = scopedById(1028).scope?.proposal.questions ?? []
     expect(questions.map((q) => q.id)).toEqual(['q-screen', 'q-extent'])
     expect(questions[1]?.recommended).toBe('only')
     // Every request a developer works on has a confirmed scope.
-    for (const id of [1017, 1021, 1024, 1026]) expect(byId(id).scope?.decision, `#${id}`).toBeDefined()
+    for (const id of [1017, 1021, 1024, 1026]) expect(scopedById(id).scope?.decision, `#${id}`).toBeDefined()
+    // Off (the default), nobody is asked and the report goes straight to the developer.
+    expect(byId(1028).scope).toBeUndefined()
+  })
+
+  it('puts the released requests live by a merge of the pull request the developer approved', () => {
+    for (const id of [1012, 1019, 1020]) {
+      const r = byId(id)
+      expect(r.release?.approvedSha, `#${id}`).toBe(r.work?.mergeRequest?.headSha)
+      expect(r.release?.commit, `#${id}`).toMatch(/^[0-9a-f]{16}$/)
+      expect(r.timeline.map((e) => e.event).slice(-3), `#${id}`).toEqual([
+        'approveWork',
+        'confirmResult',
+        'released',
+      ])
+    }
   })
 
   it('reproduces the work-detail showcase for #1024', () => {
@@ -92,7 +110,7 @@ describe('seed data', () => {
     expect(r.work?.preview?.screenshots[0]?.url).toMatch(/^data:image\/svg\+xml/)
   })
 
-  it('flags #1017 as delayed and schedules two releases this week', () => {
+  it('flags #1017 as delayed and lists #1029 as wanted this week', () => {
     const engine = new MockEngine(structuredClone(state), OPTS)
     const today = businessDate(NOW)
     expect(engine.isDelayed(byId(1017), today)).toBe(true)
@@ -103,14 +121,15 @@ describe('seed data', () => {
     )
     expect(summary.attention.delayedRequestIds).toContain(1017)
     expect(summary.attention.infoNeeded).toBe(1)
-    expect(summary.upcomingReleases.flatMap((r) => r.requestIds).sort()).toEqual([1019, 1020])
+    expect(summary.dueSoon.flatMap((r) => r.requestIds)).toEqual([1029])
   })
 
   it('finishes the live AI jobs shortly after seeding', () => {
     const engine = new MockEngine(structuredClone(state), OPTS)
     engine.tick(new Date(NOW.getTime() + 30_000), 'ko')
     expect(engine.state.requests.find((r) => r.id === 1025)?.status).toBe('code_review')
-    expect(engine.state.requests.find((r) => r.id === 1027)?.status).toBe('scope_check')
+    // Without the scope check the report goes straight to the developer.
+    expect(engine.state.requests.find((r) => r.id === 1027)?.status).toBe('review')
   })
 
   it('compares an unfinished month with the same span of the previous one', () => {

@@ -64,7 +64,7 @@ test('the policy is sent, and the requester screens keep to it', async ({ page }
   expect(await violations(page)).toEqual([])
   await visit(page, '/requests/new?project=p-portal', '어떤 종류의 요청인가요?')
   // Preview screenshots and attachments: images from data: and blob: URLs.
-  await visit(page, '/requests/1024', /.+/)
+  await visit(page, '/requests/1021', /.+/)
   await expect(page.getByRole('img', { name: /바뀐 화면 미리보기/ })).toBeVisible()
   expect(await violations(page)).toEqual([])
   await visit(page, '/schedule', '배포 일정')

@@ -30,6 +30,7 @@ export async function startMockApi(language: ServerLanguage): Promise<MockStore>
   store = createMockStore({
     reportSeconds: appConfig.mock.reportSeconds,
     workSeconds: appConfig.mock.workSeconds,
+    mergeSeconds: appConfig.mock.mergeSeconds,
     rolePermissions: appConfig.rolePermissions,
     scopeCheck: appConfig.workflow.scopeCheck,
     storage,

@@ -46,7 +46,7 @@ test('capture developer, executive and admin screens', async ({ page }, info) =>
   }
   await loginAs(page, '담당자')
   await page.goto('/requests/1024')
-  await page.getByRole('button', { name: '승인하고 반영' }).waitFor()
+  await page.getByRole('button', { name: '승인하고 확인 요청' }).waitFor()
   await shot('dev-1024')
   await page.goto('/requests/1026')
   await page.getByRole('heading', { name: '구현 확인 보고서' }).waitFor()

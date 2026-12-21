@@ -2,11 +2,11 @@
 title: Architecture Conventions
 tags:
   - llm-wiki
-  - verified
-status: verified
+  - needs-review
+status: needs_review
 doc_type: architecture_conventions
 project: ax-request-portal
-last_updated: 2026-11-27
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -124,8 +124,6 @@ related:
   - docs/llm-wiki/GLOSSARY.md
 visibility: public
 contains_sensitive_info: false
-reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
 ---
 
 # Architecture Conventions
@@ -196,7 +194,7 @@ A route that fails to load or render ends on `RouteErrorPage` (`RouteErrorView`)
 Two clocks matter ([Glossary](GLOSSARY.md)):
 
 - **Timestamps** (ISO instants: when something happened) show in the viewing time zone: the one chosen in Settings, otherwise the device's (`Intl`; never an IP lookup). `describeDateTime` and `DateTimeText` add the zone abbreviation and head-office time only when the viewer's clock differs from the head office's at that instant (`sameOffset`): a different zone name with the same offset adds nothing. `DateTimeText` renders `<time dateTime>` and keeps the translated sentence's word order. In Korean, `formatDateTime` always writes 오전 / 오후: some locale data (CLDR 47, used by Node 22 and 24 and by browsers built on it) writes Korean day periods as AM / PM, so tests and screens do not depend on the runtime's data.
-- **Date-only values** (`YYYY-MM-DD`: desired dates, scheduled release dates) are calendar dates. `formatDate` and `formatWeekday` format them as a UTC midnight in UTC, so they never move to another day in any time zone; date arithmetic (`addDays`, the schedule's `monthWeeks`) works on the strings in UTC too. Do not parse them with `new Date()` and format them in the local zone.
+- **Date-only values** (`YYYY-MM-DD`: desired dates) are calendar dates. `formatDate` and `formatWeekday` format them as a UTC midnight in UTC, so they never move to another day in any time zone; date arithmetic (`addDays`, the schedule's `monthWeeks`) works on the strings in UTC too. Do not parse them with `new Date()` and format them in the local zone.
 - **"Today" and day or month totals** follow the head office's business calendar, `appConfig.organization.timeZone`: `hqToday()` in the UI (date-input minimums, the schedule's today and this week, the current month of the dashboard, usage and budget), and `businessDate` / `engine.today(now)` / `engine.dateOf(at)` in the mock (`EngineOptions.timeZone`, default the head office), for monthly dashboard totals, release grouping, AI daily, monthly and budget totals, delay checks, the precheck and the seed. A release that happened is shown by its head-office day (`DateTimeText calendar="hq"`). Viewers on another clock get `HqCalendarNote` / `useHqCalendarNote` where it matters.
 - `src/lib/time-zone.ts` holds the rules without UI state, so the mock uses them too; `src/app/time-zone.ts` (`useTimeView`) re-renders when the Settings choice changes. The schema refuses an unknown IANA name in `organization.timeZone` at start-up.
 
@@ -214,7 +212,7 @@ Two clocks matter ([Glossary](GLOSSARY.md)):
 
 ## Configuration
 
-- Template users change `src/config/app.config.ts`: brand (per locale), organization (`timeZone`, an IANA name for the head office's business calendar, and `timeZoneLabel` per locale), locales and default locale, enabled roles, role permissions, request types, workflow (`scopeCheck`: ask the requester to confirm the AI's reading before developer review; the mock follows it and a real backend should read the same setting), mock timings, `drafts.maxPerAccount` (saved drafts per account, 20; the API refuses more), and `notifications.channels` (the channels besides in-app that the backend sends; settings offers a switch only for these). `AppConfigSchema` validates it at start-up and refuses a configuration without `admin`, without an active role that can manage users, with a default locale that is not enabled, or with an unknown time zone.
+- Template users change `src/config/app.config.ts`: brand (per locale), organization (`timeZone`, an IANA name for the head office's business calendar, and `timeZoneLabel` per locale), locales and default locale, enabled roles, role permissions, request types, workflow (`scopeCheck`, off by default: ask the requester to confirm the AI's reading before developer review; the mock follows it and a real backend should read the same setting), mock timings (`reportSeconds`, `workSeconds`, `mergeSeconds`), `drafts.maxPerAccount` (saved drafts per account, 20; the API refuses more), and `notifications.channels` (the channels besides in-app that the backend sends; settings offers a switch only for these). `AppConfigSchema` validates it at start-up and refuses a configuration without `admin`, without an active role that can manage users, with a default locale that is not enabled, or with an unknown time zone.
 - Colours are tokens in `src/index.css`; texts are in `src/i18n/`; demo accounts and seed data are in `src/mocks/seed.ts`.
 
 ## i18n

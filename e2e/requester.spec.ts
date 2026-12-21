@@ -74,21 +74,41 @@ test('wizard draft survives a reload', async ({ page }) => {
   await expectNoHorizontalScroll(page)
 })
 
-test('requester checks the result against the acceptance criteria', async ({ page }) => {
+test('requester confirms the result the developer tested, which puts it live', async ({ page }) => {
   await loginAs(page, '요청자')
   await openInApp(page, '/requests/1021')
-  await expect(page.getByRole('heading', { name: '완료 기준대로 됐는지 확인해 주세요' })).toBeVisible()
-
-  const confirm = page.getByRole('button', { name: '모두 확인했어요' })
-  await expect(confirm).toBeDisabled()
-  for (const pass of await page.getByRole('button', { name: '됐어요' }).all()) await pass.click()
-  await expect(page.getByText('2/2 확인')).toBeVisible()
-  await expect(confirm).toBeEnabled()
+  const check = page.getByRole('region', { name: '결과를 확인해 주세요' })
+  await expect(check).toBeVisible()
+  // What changed, what the developer tested, and the change itself.
+  await expect(check.getByRole('img', { name: /바뀐 화면 미리보기/ })).toBeVisible()
+  await expect(check.getByRole('link', { name: '바뀐 화면 보기' })).toHaveAttribute(
+    'href',
+    /preview\.example\.com/,
+  )
   await expectNoHorizontalScroll(page)
-  await confirm.click()
 
-  await expect(page.getByText('배포 예정').first()).toBeVisible()
-  await expect(page.getByRole('heading', { name: '완료 기준대로 됐는지 확인해 주세요' })).toBeHidden()
+  await check.getByRole('button', { name: '확인했어요' }).click()
+  await page
+    .getByRole('dialog', { name: '실제 서비스에 반영할까요?' })
+    .getByRole('button', { name: '반영해 주세요' })
+    .click()
+  // The backend merges it (3 s in the mock); the page follows by itself.
+  await expect(page.getByText('실제 서비스에 반영됐어요.')).toBeVisible({ timeout: 20_000 })
+  await expect(check).toBeHidden()
+})
+
+test('requester reports a problem instead, with a note', async ({ page }) => {
+  await loginAs(page, '요청자')
+  await openInApp(page, '/requests/1017')
+  const check = page.getByRole('region', { name: '결과를 확인해 주세요' })
+  await check.getByRole('button', { name: '문제가 있어요' }).click()
+  const sheet = page.getByRole('dialog', { name: '문제가 있어요' })
+  const submit = sheet.getByRole('button', { name: '제출' })
+  await expect(submit).toBeDisabled()
+  await sheet.getByLabel('어떤 문제가 있는지 적어 주세요').fill('저장해도 통계에 바로 안 보여요.')
+  await submit.click()
+  await expect(page.getByText('담당자에게 전달했어요.', { exact: false })).toBeVisible()
+  await expect(page.getByText('수정 중').first()).toBeVisible()
 })
 
 test('requester answers the developer’s questions', async ({ page }) => {
@@ -103,60 +123,6 @@ test('requester answers the developer’s questions', async ({ page }) => {
   await page.getByLabel('답변').fill('월간 매출 리포트입니다. 3초 안에 열리면 충분합니다.')
   await page.getByRole('button', { name: '답변 보내기' }).click()
   await expect(page.getByText('요청자 답변')).toBeVisible()
-})
-
-test('requester reacts to the preview before the change goes in', async ({ page }) => {
-  await loginAs(page, '요청자')
-  await openInApp(page, '/requests/1024')
-  await expect(page.getByRole('heading', { name: '바뀐 화면 미리 보기' })).toBeVisible()
-  await expect(page.getByRole('img', { name: /바뀐 화면 미리보기/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: '미리보기 열기' })).toHaveAttribute(
-    'href',
-    /preview\.example\.com/,
-  )
-  await expectNoHorizontalScroll(page)
-
-  await page.getByRole('button', { name: '바꿔 주세요' }).click()
-  const send = page.getByRole('button', { name: '의견 보내기' })
-  await expect(send).toBeDisabled()
-  await page.getByLabel('무엇을 바꿀까요?').fill('안내 문구를 빨간색으로 보여 주세요.')
-  await send.click()
-  await expect(page.getByText('보낸 의견')).toBeVisible()
-  await expect(page.getByText('안내 문구를 빨간색으로 보여 주세요.').first()).toBeVisible()
-})
-
-test('requester confirms how the AI read the request', async ({ page }) => {
-  await loginAs(page, '요청자')
-  await openInApp(page, '/requests/1028')
-  await expect(page.getByRole('heading', { name: '이렇게 진행해도 될까요?' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '이번에 바꾸지 않는 것' })).toBeVisible()
-  await expectNoHorizontalScroll(page)
-
-  // Going ahead without the choices points at what is missing instead of a dead button.
-  await page.getByRole('button', { name: '이대로 진행해 주세요' }).click()
-  await expect(page.getByRole('alert')).toHaveText('골라야 할 항목이 2개 남았어요.')
-  await expect(page.getByRole('radio').first()).toBeFocused()
-
-  await page.getByRole('radio', { name: '목록에 없는 새 화면이에요' }).check()
-  await page.getByRole('radio', { name: /아니요, 요청한 화면만/ }).check()
-  await page.getByLabel('덧붙일 말').fill('배너는 다음 달에 따로 요청할게요.')
-  await page.getByRole('button', { name: '이대로 진행해 주세요' }).click()
-
-  await expect(page.getByRole('heading', { name: '요청자가 확인한 진행 범위' })).toBeVisible()
-  // The note shows on the card and in the timeline.
-  await expect(page.getByText('배너는 다음 달에 따로 요청할게요.').first()).toBeVisible()
-  await expect(page.getByText('검토 중').first()).toBeVisible()
-})
-
-test('requester sends the AI’s reading back with a note', async ({ page }) => {
-  await loginAs(page, '요청자')
-  await openInApp(page, '/requests/1028')
-  await page.getByRole('button', { name: '다르게 해 주세요' }).click()
-  await page.getByLabel('어떻게 다른지 알려 주세요').fill('메인 배너는 빼고 공지 목록만 바꿔 주세요.')
-  await page.getByRole('button', { name: '다시 정리해 주세요' }).click()
-  // The AI rewrites it (6 s in the mock) and asks again, with the note in the summary.
-  await expect(page.getByText('다시 정리는 1번 더 요청할 수 있어요.')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText(/말씀하신 ‘메인 배너는 빼고 공지 목록만/)).toBeVisible()
 })
 
 test('requester files audit findings pasted from a table', async ({ page }) => {

@@ -17,22 +17,6 @@ export function serverLanguage(header: string | null | undefined): ServerLanguag
 type Params = Record<string, string | number>
 type Text = string | ((p: Params) => string)
 
-/**
- * A calendar date (YYYY-MM-DD) as people read it: "11월 5일 (목)", "Thu, Nov 5".
- * It is a day on the business calendar, so no time zone moves it. Anything
- * else is shown as given.
- */
-export function readableDate(lang: ServerLanguage, value: string | number | undefined): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value))
-  if (!m) return String(value)
-  return new Intl.DateTimeFormat(lang === 'ko' ? 'ko-KR' : 'en-US', {
-    timeZone: 'UTC',
-    month: lang === 'ko' ? 'long' : 'short',
-    day: 'numeric',
-    weekday: 'short',
-  }).format(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
-}
-
 /** Brand names are not translated. */
 function providerName(provider: string | number | undefined): string {
   return provider === 'anthropic' ? 'Anthropic(Claude)' : provider === 'openai' ? 'OpenAI' : String(provider)
@@ -47,8 +31,7 @@ const ERRORS = {
     unknownTarget: (p) => `알 수 없는 대상입니다: ${p.target}`,
     notYourStep: '이 단계에서 할 수 있는 작업이 아닙니다.',
     invalidTransition: '지금 단계에서는 할 수 없는 작업입니다.',
-    needAllPassed: '모든 완료 기준이 통과해야 완료할 수 있습니다.',
-    needOneFailed: '안 되는 완료 기준을 하나 이상 표시해 주세요.',
+    needAllPassed: '모든 완료 기준이 미리보기에서 통과해야 승인할 수 있습니다.',
     assumptionsUnchecked: '보고서의 가정을 모두 확인해야 AI 작업을 시작할 수 있습니다.',
     scopeUnanswered: '골라야 할 항목에 모두 답해 주세요.',
     scopeRevisionsUsed:
@@ -62,14 +45,9 @@ const ERRORS = {
     providerInUse: (p) =>
       `${providerName(p.provider)}를 쓰는 작업이나 프로젝트가 있어 연결을 끊을 수 없습니다. 먼저 다른 모델로 바꿔 주세요.`,
     modelInUse: (p) => `지금 쓰고 있는 모델(${p.model})은 단가표에서 뺄 수 없습니다.`,
-    requesterOnlyVerify: '요청자만 결과를 확인할 수 있습니다.',
-    requesterOnlyPreview: '요청자만 미리보기에 의견을 남길 수 있습니다.',
-    noPreviewNow: '지금은 미리보기에 의견을 남길 수 없습니다.',
-    notInVerification: '지금은 결과 확인 단계가 아닙니다.',
+    developerOnlyTest: '담당 개발자만 테스트 결과를 기록할 수 있습니다.',
+    notTesting: '지금은 미리보기 테스트 단계가 아닙니다.',
     developerOnlyRegression: '담당 개발자만 기록할 수 있습니다.',
-    developerOnlySchedule: '담당 개발자만 일정을 정할 수 있습니다.',
-    cannotScheduleNow: '지금 단계에서는 배포 일정을 정할 수 없습니다.',
-    releaseUnscheduled: '배포 예정일을 먼저 정해야 배포 완료로 바꿀 수 있습니다.',
     requestClosed: '끝난 요청은 바꿀 수 없습니다.',
     attachmentNotFound: '첨부 파일을 찾을 수 없습니다. 첨부를 지우고 다시 올려 주세요.',
     draftNotFound: '임시 저장된 초안을 찾을 수 없습니다. 다른 기기에서 지웠거나 제출했을 수 있습니다.',
@@ -77,8 +55,6 @@ const ERRORS = {
       `임시 저장함이 가득 찼습니다(최대 ${p.limit}개). 다른 초안을 지우면 저장할 수 있습니다.`,
     draftConflict:
       '이 초안이 다른 곳에서 먼저 저장되었습니다. 저장된 내용을 불러오거나 이 화면 내용으로 다시 저장해 주세요.',
-    releaseDateInPast: (p) =>
-      `배포 예정일은 오늘(본사 기준 ${readableDate('ko', p.today)}) 이후로 정해 주세요.`,
     emailTaken: '이미 등록된 이메일입니다.',
     userNotFound: '사용자를 찾을 수 없습니다.',
     teamNameTaken: '같은 이름의 팀이 이미 있습니다.',
@@ -106,8 +82,7 @@ const ERRORS = {
     unknownTarget: (p) => `Unknown screen: ${p.target}`,
     notYourStep: 'You cannot do this at this step.',
     invalidTransition: 'This is not possible at the current step.',
-    needAllPassed: 'Every acceptance criterion must pass before you confirm.',
-    needOneFailed: 'Mark at least one acceptance criterion as not working.',
+    needAllPassed: 'Every acceptance criterion must pass on the preview before you approve.',
     assumptionsUnchecked: 'Confirm every assumption in the report before the AI starts work.',
     scopeUnanswered: 'Answer every question first.',
     scopeRevisionsUsed: 'The scope cannot be summed up again. Go ahead with a note, or cancel the request.',
@@ -120,22 +95,15 @@ const ERRORS = {
     providerInUse: (p) =>
       `A task or project still uses ${providerName(p.provider)}, so it cannot be disconnected. Switch them to another model first.`,
     modelInUse: (p) => `A model in use (${p.model}) cannot be removed from the price table.`,
-    requesterOnlyVerify: 'Only the requester can check the result.',
-    requesterOnlyPreview: 'Only the requester can comment on the preview.',
-    noPreviewNow: 'There is no preview to comment on right now.',
-    notInVerification: 'The request is not waiting for a result check.',
+    developerOnlyTest: 'Only the responsible developer can record the test.',
+    notTesting: 'The request is not being tested on its preview right now.',
     developerOnlyRegression: 'Only the responsible developer can record this.',
-    developerOnlySchedule: 'Only the responsible developer can set the release date.',
-    cannotScheduleNow: 'A release date cannot be set at this step.',
-    releaseUnscheduled: 'Set the planned release date before marking the request released.',
     requestClosed: 'This request is closed and can no longer be changed.',
     attachmentNotFound: 'An attachment was not found. Remove it and upload it again.',
     draftNotFound: 'The saved draft was not found. It may have been deleted or submitted on another device.',
     draftLimit: (p) => `Your saved drafts are full (up to ${p.limit}). Delete one to save another.`,
     draftConflict:
       'This draft was saved somewhere else in the meantime. Load the saved version, or save what is on this screen over it.',
-    releaseDateInPast: (p) =>
-      `The release date cannot be in the past. Today is ${readableDate('en', p.today)} at the head office.`,
     emailTaken: 'This email is already registered.',
     userNotFound: 'User not found.',
     teamNameTaken: 'A team with this name already exists.',
@@ -177,25 +145,15 @@ const NOTIFICATIONS = {
     requesterAnswered: { title: '요청자가 답변했습니다', body: '보고서를 다시 쓰고 있습니다.' },
     rejected: { title: '진행하지 않기로 했습니다', body: (p) => String(p.reason) },
     workStarted: { title: '작업을 시작했습니다', body: (p) => String(p.title) },
-    workFinished: { title: 'AI 작업이 끝났습니다', body: '변경 내용과 테스트 결과를 검토해 주세요.' },
-    previewReady: {
-      title: '바뀐 화면을 미리 볼 수 있습니다',
-      body: (p) => `${p.title} — 반영 전에 보고 의견을 주시면 먼저 고칠 수 있습니다.`,
-    },
-    previewGood: { title: '요청자가 미리보기를 좋다고 했습니다', body: (p) => String(p.title) },
-    previewChange: { title: '요청자가 미리보기에서 수정을 요청했습니다', body: (p) => String(p.note) },
+    workFinished: { title: 'AI 작업이 끝났습니다', body: '미리보기에서 완료 기준을 테스트해 주세요.' },
     pleaseCheck: {
       title: '결과를 확인해 주세요',
-      body: (p) => `완료 기준 ${p.count}개를 하나씩 확인해 주시면 됩니다.`,
+      body: (p) => `${p.title} — 개발자가 테스트를 마쳤습니다. 확인하시면 바로 운영에 반영됩니다.`,
     },
-    issueReported: { title: '확인에서 문제가 나왔습니다', body: (p) => String(p.title) },
-    scheduleRelease: { title: '배포 일정을 정해 주세요', body: '요청자가 결과를 확인했습니다.' },
-    released: { title: '반영되었습니다', body: (p) => String(p.title) },
+    issueReported: { title: '요청자가 문제를 알렸습니다', body: (p) => String(p.title) },
+    releaseFailed: { title: '운영 반영에 실패했습니다', body: (p) => String(p.reason) },
+    released: { title: '운영에 반영되었습니다', body: (p) => String(p.title) },
     cancelled: { title: '요청이 취소되었습니다', body: (p) => String(p.title) },
-    releaseDateSet: {
-      title: '배포 예정일이 정해졌습니다',
-      body: (p) => `${readableDate('ko', p.date)}에 반영할 예정입니다.`,
-    },
   },
   en: {
     reportReady: { title: 'Feasibility report is ready', body: (p) => String(p.title) },
@@ -205,29 +163,29 @@ const NOTIFICATIONS = {
     requesterAnswered: { title: 'The requester answered', body: 'The report is being rewritten.' },
     rejected: { title: 'This request will not go ahead', body: (p) => String(p.reason) },
     workStarted: { title: 'Work has started', body: (p) => String(p.title) },
-    workFinished: { title: 'AI work is done', body: 'Review the changes and test results.' },
-    previewReady: {
-      title: 'You can preview the change',
-      body: (p) => `${p.title} — tell us what you think before it goes in, and it can be fixed first.`,
-    },
-    previewGood: { title: 'The requester likes the preview', body: (p) => String(p.title) },
-    previewChange: { title: 'The requester asked for a change in the preview', body: (p) => String(p.note) },
+    workFinished: { title: 'AI work is done', body: 'Test the acceptance criteria on the preview.' },
     pleaseCheck: {
       title: 'Please check the result',
-      body: (p) => `Check the ${p.count} acceptance criteria one by one.`,
+      body: (p) => `${p.title} — the developer has tested it. Once you confirm, it goes live.`,
     },
-    issueReported: { title: 'A problem was found in the check', body: (p) => String(p.title) },
-    scheduleRelease: { title: 'Set a release date', body: 'The requester has confirmed the result.' },
+    issueReported: { title: 'The requester reported a problem', body: (p) => String(p.title) },
+    releaseFailed: { title: 'The release failed', body: (p) => String(p.reason) },
     released: { title: 'It is live', body: (p) => String(p.title) },
     cancelled: { title: 'Request cancelled', body: (p) => String(p.title) },
-    releaseDateSet: {
-      title: 'Release date set',
-      body: (p) => `Planned to go live on ${readableDate('en', p.date)}.`,
-    },
   },
 } satisfies Record<ServerLanguage, Record<string, { title: string; body: Text }>>
 
 export type NotificationKey = keyof (typeof NOTIFICATIONS)['ko']
+
+/** Why the backend did not merge: kept on the timeline and sent to the developers. */
+export function mergeRefusal(lang: ServerLanguage, reason: 'moved' | 'missing'): string {
+  if (reason === 'moved') {
+    return lang === 'ko'
+      ? '승인한 뒤 풀 리퀘스트에 새 커밋이 올라와 병합하지 않았습니다. 다시 테스트해 주세요.'
+      : 'The pull request got new commits after the approval, so it was not merged. Test it again.'
+  }
+  return lang === 'ko' ? '병합할 풀 리퀘스트가 없습니다.' : 'There is no pull request to merge.'
+}
 
 export function renderNotification(
   lang: ServerLanguage,

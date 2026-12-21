@@ -45,8 +45,8 @@ export const keys = {
   aiUsage: (month?: string) => [...keys.all, 'ai', 'usage', month ?? 'current'] as const,
 }
 
-/** Statuses in which the AI is working, so the screen should refresh by itself. */
-const LIVE_STATUSES: readonly RequestStatus[] = ['submitted', 'reporting', 'in_progress']
+/** Statuses in which the AI works or the backend merges, so the screen should refresh by itself. */
+const LIVE_STATUSES: readonly RequestStatus[] = ['submitted', 'reporting', 'in_progress', 'releasing']
 export const LIVE_POLL_MS = 2_000
 
 /* ------------------------------------------------------------------ */
@@ -385,30 +385,11 @@ export function useSaveVerification(id: number) {
   })
 }
 
-export function usePreviewFeedback(id: number) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: BodyOf<typeof api.sendPreviewFeedback>) =>
-      call(api.sendPreviewFeedback, { params: { id }, body }),
-    scope: requestScope(id),
-    onSuccess: (req) => onRequestChanged(qc, req),
-  })
-}
-
 export function useUpdateRegression(id: number) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: BodyOf<typeof api.updateRegression>) =>
       call(api.updateRegression, { params: { id }, body }),
-    scope: requestScope(id),
-    onSuccess: (req) => onRequestChanged(qc, req),
-  })
-}
-
-export function useUpdateRelease(id: number) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: BodyOf<typeof api.updateRelease>) => call(api.updateRelease, { params: { id }, body }),
     scope: requestScope(id),
     onSuccess: (req) => onRequestChanged(qc, req),
   })

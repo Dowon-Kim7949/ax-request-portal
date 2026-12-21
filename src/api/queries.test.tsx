@@ -20,11 +20,11 @@ import {
 } from './queries'
 
 const t = createTestApi()
-const IN_VERIFICATION = 1021 // the requester's request waiting for the acceptance check
+const IN_TESTING = 1024 // being tested on its preview by its developer, u-choi
 
 beforeAll(() => t.server.listen({ onUnhandledFrame: 'error' }))
 beforeEach(async () => {
-  await signInAs('u-kim')
+  await signInAs('u-choi')
 })
 afterEach(() => t.server.resetHandlers())
 afterAll(() => t.server.close())
@@ -38,7 +38,7 @@ function setup() {
 }
 
 async function primeRequest(qc: QueryClient, patch: Partial<WorkRequest> = {}) {
-  const req = { ...(await call(api.getRequest, { params: { id: IN_VERIFICATION } })), ...patch }
+  const req = { ...(await call(api.getRequest, { params: { id: IN_TESTING } })), ...patch }
   qc.setQueryData(keys.request(req.id), req)
   return req
 }
@@ -46,7 +46,7 @@ async function primeRequest(qc: QueryClient, patch: Partial<WorkRequest> = {}) {
 const checks = (req: WorkRequest, result: CriterionCheck['result']): CriterionCheck[] =>
   req.acceptanceCriteria.map((c) => ({ criterionId: c.id, result }))
 
-describe('saving the acceptance checklist', () => {
+describe('saving the test checklist', () => {
   it('sends the saves in order, keeps the last one, and refreshes the lists', async () => {
     const { qc, wrapper } = setup()
     const req = await primeRequest(qc)
@@ -82,7 +82,7 @@ describe('saving the acceptance checklist', () => {
     const { qc, wrapper } = setup()
     const newer = await primeRequest(qc, {
       updatedAt: '2099-01-01T00:00:00.000Z',
-      status: 'release_scheduled',
+      status: 'releasing',
     })
 
     const { result } = renderHook(() => useSaveVerification(newer.id), { wrapper })
@@ -91,7 +91,7 @@ describe('saving the acceptance checklist', () => {
 
     expect(qc.getQueryData<WorkRequest>(keys.request(newer.id))).toMatchObject({
       updatedAt: '2099-01-01T00:00:00.000Z',
-      status: 'release_scheduled',
+      status: 'releasing',
     })
   })
 })

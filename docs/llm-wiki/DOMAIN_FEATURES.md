@@ -2,11 +2,11 @@
 title: Domain Features
 tags:
   - llm-wiki
-  - verified
-status: verified
+  - needs-review
+status: needs_review
 doc_type: domain_overview
 project: ax-request-portal
-last_updated: 2026-11-27
+last_updated: 2026-12-21
 author: cli-generated
 last_edited_by: claude-code
 wiki_block_version: v1
@@ -35,8 +35,6 @@ related:
   - docs/llm-wiki/GLOSSARY.md
 visibility: public
 contains_sensitive_info: false
-reviewed_by: Kim Dowon
-reviewed_at: 2026-11-27
 ---
 
 # Domain Features
@@ -53,12 +51,12 @@ User-facing features by role. Each row names the domain document that holds the 
 | Leaving asks first only when the draft is kept nowhere; a submission finishes even if the wizard is left and deletes its saved draft; attachments the server cannot find are named | [Request Wizard](domains/11_wizard.md) | — (unit tests) |
 | Open an attachment in a new tab (images, PDF) or download it | [Request Detail](domains/04_detail.md) | `attachments.spec.ts` |
 | File audit findings item by item, pasted from a table | [Request Wizard](domains/11_wizard.md) | `requester.spec.ts` |
-| Confirm the AI's reading of the request (choices, a note, or "not quite" twice) | [Request Detail](domains/04_detail.md) | `requester.spec.ts` |
-| React to a preview of the change before it is merged | [Request Detail](domains/04_detail.md) | `requester.spec.ts` |
+| Confirm the AI's reading of the request (choices, a note, or "not quite" twice), when the optional scope check is on | [Request Detail](domains/04_detail.md) | `scope-panels.test.tsx` |
+| Confirm the result the developer tested, which puts it live; or report a problem with a note | [Request Detail](domains/04_detail.md) | `requester.spec.ts`, `lifecycle.spec.ts` |
 | See own requests, filter by "your turn", open or closed | [My Requests](domains/08_requests.md) | `requester.spec.ts`, `smoke.spec.ts` |
 | Answer a developer's questions; check each acceptance criterion; report an issue; cancel early | [Request Detail](domains/04_detail.md) | `requester.spec.ts` |
 | Follow the plain-language status of a request | [Request Detail](domains/04_detail.md) | `requester.spec.ts` |
-| See upcoming releases as a list, or a month at a time on a tablet or a desktop | [Release Schedule](domains/09_schedule.md) | `smoke.spec.ts`, `schedule.spec.ts` |
+| See when requests went live and when open ones are wanted, as a list or a month at a time on a tablet or a desktop | [Release Schedule](domains/09_schedule.md) | `smoke.spec.ts`, `schedule.spec.ts` |
 
 ## Developer
 
@@ -66,12 +64,11 @@ User-facing features by role. Each row names the domain document that holds the 
 | --- | --- | --- |
 | Work queue filtered by turn, AI activity, waiting, open, closed | [Developer Work](domains/12_work.md) | `developer.spec.ts` |
 | Read the AI feasibility report with evidence, wiki trust, unconfirmed assumptions and project rules | [Developer Work](domains/12_work.md) | `developer.spec.ts` |
-| Confirm the report's assumptions before the first AI run; see the requester's preview reaction in code review | [Developer Work](domains/12_work.md) | `developer.spec.ts` |
+| Confirm the report's assumptions before the first AI run | [Developer Work](domains/12_work.md) | `developer.spec.ts` |
 | Decide: run AI work, ask questions, reject | [Developer Work](domains/12_work.md) | `developer.spec.ts` |
-| Review the AI's merge request: approve or request a revision | [Developer Work](domains/12_work.md) | `developer.spec.ts` |
+| Test the AI's merge request on its preview, criterion by criterion: approve (on one's own request, it goes live) or request a revision | [Developer Work](domains/12_work.md) | `developer.spec.ts` |
 | Regression checks queue | [Developer Work](domains/12_work.md) | `developer.spec.ts` |
-| Schedule a release (not before the head office's today) and mark it done once a date is saved | [Developer Work](domains/12_work.md) | `developer.spec.ts`, `lifecycle.spec.ts` |
-| One request from intake to release, handed between requester and developer | [Domain Overview](domains/00_overview.md) | `lifecycle.spec.ts` |
+| One request from intake to release with three human steps, handed between requester and developer | [Domain Overview](domains/00_overview.md) | `lifecycle.spec.ts` |
 
 ## Executive
 

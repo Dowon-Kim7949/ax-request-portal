@@ -33,9 +33,8 @@ test('readme images', async ({ page }, info) => {
     await shot(page, 'phone-wizard')
 
     await page.goto('/requests/1021')
-    const checklist = page.getByRole('heading', { name: '완료 기준대로 됐는지 확인해 주세요' })
+    const checklist = page.getByRole('heading', { name: '결과를 확인해 주세요' })
     await checklist.waitFor()
-    await page.getByRole('button', { name: '됐어요' }).first().click()
     await checklist.scrollIntoViewIfNeeded()
     await page.evaluate(() => window.scrollBy(0, -80))
     await shot(page, 'phone-verify')
@@ -44,7 +43,7 @@ test('readme images', async ({ page }, info) => {
   if (device === 'desktop') {
     await loginAs(page, '담당자')
     await page.goto('/requests/1024')
-    await page.getByRole('button', { name: '승인하고 반영' }).waitFor()
+    await page.getByRole('button', { name: '승인하고 확인 요청' }).waitFor()
     await shot(page, 'desktop-review')
   }
 
@@ -76,9 +75,8 @@ test.describe('English', () => {
     test.skip(info.project.name !== 'phone')
     await loginAsEnglish(page, 'Requester')
     await page.goto('/requests/1021')
-    const checklist = page.getByRole('heading', { name: 'Check the result against each criterion' })
+    const checklist = page.getByRole('heading', { name: 'Please check the result' })
     await checklist.waitFor()
-    await page.getByRole('button', { name: 'Works', exact: true }).first().click()
     await checklist.scrollIntoViewIfNeeded()
     await page.evaluate(() => window.scrollBy(0, -80))
     await shot(page, 'phone-verify-en')
