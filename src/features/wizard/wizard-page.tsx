@@ -210,6 +210,8 @@ function WizardOpener({ draftParam, owned }: { draftParam: string | null; owned:
   useEffect(() => {
     if (start !== null || !serverKey || read.isFetching || !read.isFetchedAfterMount) return
     const entry = opening.kind === 'server' ? opening.entry : undefined
+    // The account's copy arrives after mount and is taken once: a later refetch must not reset the form.
+    // oxlint-disable-next-line react/set-state-in-effect
     setStart(
       startServer(user.id, serverKey, entry, read.isError ? { error: read.error } : { data: read.data! }),
     )
@@ -489,6 +491,8 @@ function WizardForm({ start, owned }: { start: FormStart; owned: Set<string> }) 
   }, [writtenAt, draftKey, userId, form])
 
   useEffect(() => {
+    // A subscription, not a value read during render; this app does not use the React Compiler.
+    // oxlint-disable-next-line react/incompatible-library
     const sub = form.watch(() => draftSaver.schedule())
     // A phone may discard a hidden tab without warning: write what is pending and send it. Sent from
     // here, after the write: the app's own send on hiding may run first, without the last words.

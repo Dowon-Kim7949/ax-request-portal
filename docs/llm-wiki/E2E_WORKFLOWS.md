@@ -2,8 +2,8 @@
 title: E2E Workflows
 tags:
   - llm-wiki
-  - verified
-status: verified
+  - needs-review
+status: needs_review
 doc_type: e2e_workflows
 project: ax-request-portal
 last_updated: 2026-12-21
@@ -51,8 +51,6 @@ related:
   - docs/llm-wiki/DOMAIN_FEATURES.md
 visibility: public
 contains_sensitive_info: false
-reviewed_by: Kim Dowon
-reviewed_at: 2026-12-21
 ---
 
 # E2E Workflows
@@ -110,6 +108,7 @@ Every user workflow is tested end to end against the production build with the i
 - `signOut(page, viewport)` uses the phone's "more" sheet or the account menu; `switchRole` signs out (to `/login` without `next`) and starts again from a demo button, as a person handing the device over would.
 - `loginAs` picks a demo account by its Korean role label, so renaming those labels breaks the suite.
 - Reproducing conditions from a static page (`/favicon.svg`, the app not running): a load failure — store one request's title in `ax-request-portal:mock-db` as a number, which the client rejects as `contract_violation` and does not retry, so `LoadFailed` shows at once; a session expiry — replace the stored token with `mock-token.no-such-user`, so the next call is a `401`.
+- Count where the page went, not `framenavigated` events: since Playwright 1.66, WebKit reports one navigation more than once. `auth.spec.ts`'s no-loop test records the main frame's URLs, skipping a repeat of the last one, and expects exactly the load and one redirect home.
 - `boot.spec.ts` navigates with `waitUntil: 'commit'` and tolerates an `interrupted` navigation, because the app's own recovery may reload the page once; it then asserts the end state (a visible `h1`, no page errors other than the service-worker ones). Leave the login screen only after the app has started: leaving it during the first load races WebKit's service-worker installation.
 - The worker-restart test in `mock-api.spec.ts` stops the service worker with the Chrome DevTools Protocol (`ServiceWorker.stopAllWorkers`), so it is skipped in the WebKit projects (phone, tablet). It then opens a screen whose data is not cached yet, without reloading, because a reload would register the worker again and hide the bug.
 - `update.spec.ts` fakes a deployment by routing `version.json` and a page chunk on both the page and its context: with the mock's service worker in between, Chromium shows a request the worker passes on only to context routes, and WebKit shows it to neither, so the spec skips WebKit. It waits for each `version.json` response, because checks made while one is in flight share its answer. The chunk route is installed before sign-in: the shell preloads the menu's pages once the first screen is up, and a chunk loaded before the route was set would never fail.

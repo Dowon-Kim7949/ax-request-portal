@@ -2,8 +2,8 @@
 title: Auth
 tags:
   - llm-wiki
-  - verified
-status: verified
+  - needs-review
+status: needs_review
 doc_type: domain
 project: ax-request-portal
 last_updated: 2026-12-21
@@ -51,8 +51,6 @@ related:
   - docs/llm-wiki/ARCHITECTURE_CONVENTIONS.md
 visibility: public
 contains_sensitive_info: false
-reviewed_by: Kim Dowon
-reviewed_at: 2026-12-21
 ---
 
 # Auth
