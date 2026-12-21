@@ -155,6 +155,7 @@ Filing a new work request at `/requests/new` (`request:create`): seven steps, a 
   - an unsent copy written over the version the account still has: the copy, sent soon; over an older version: a conflict, recorded on the entry, with the copy on screen;
   - `404` with a copy: the copy goes on as a new draft, with a notice; without one: "draft not found", with links to the saved drafts (`DRAFTS_LIST_PATH` = `/requests#drafts`) and to a new request;
   - not reachable with a copy: the copy; without one: `LoadFailed`.
+- The answer is taken once, after it arrives (`isFetchedAfterMount`): a later refetch does not reset the form. That `setState` in an effect is deliberate, and so is subscribing with `form.watch` to schedule saves; both lines are excepted from oxlint's React Compiler rules with the reason, since the app does not use the React Compiler.
 - An account draft's attachments come from `SavedDraft.attachments` (those that still exist and are the caller's); ones it lists but the server no longer has are counted in a warning toast.
 
 ## Save state and notices

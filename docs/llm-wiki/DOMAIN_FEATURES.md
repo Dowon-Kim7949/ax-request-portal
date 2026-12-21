@@ -124,7 +124,7 @@ The 47 endpoints of `src/api/contract.ts` are listed per domain in the domain do
 - `src/domain/roles.ts#symbol:DEFAULT_ROLE_PERMISSIONS` — what each role may do.
 - `src/api/contract.ts#symbol:api` — the endpoint table.
 - `e2e/update.spec.ts` — new-version notice.
-- `e2e/time-zone.spec.ts`, `e2e/auth.spec.ts`, `e2e/lifecycle.spec.ts`, `e2e/attachments.spec.ts`, `e2e/demo-banner.spec.ts`, `e2e/axe.spec.ts`, `e2e/csp.spec.ts`, `e2e/schedule.spec.ts` — the features added to the tables above.
+- `e2e/time-zone.spec.ts`, `e2e/auth.spec.ts`, `e2e/lifecycle.spec.ts`, `e2e/attachments.spec.ts`, `e2e/demo-banner.spec.ts`, `e2e/axe.spec.ts`, `e2e/csp.spec.ts`, `e2e/schedule.spec.ts` — the features added to the tables above; `e2e/auth.spec.ts` also shows that a signed-in visit to `/login?next=/login` goes home without a loop.
 - `e2e/drafts.spec.ts` — saved drafts: listed, continued, on another device, deleted, submitted, and signing out.
 
 ## Open Questions

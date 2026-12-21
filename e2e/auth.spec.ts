@@ -52,14 +52,18 @@ test('a next the new user may not open lands on home instead of "not allowed"', 
 
 test('a signed-in visit to /login?next=/login goes home once, without a loop', async ({ page }) => {
   await loginAs(page, '요청자')
-  let navigations = 0
+  // The main frame's URLs in order. WebKit reports one navigation more than once, so a repeat of the
+  // same URL is not counted: only where the page went.
+  const visited: string[] = []
   page.on('framenavigated', (frame) => {
-    if (frame === page.mainFrame()) navigations++
+    if (frame !== page.mainFrame()) return
+    const { pathname, search } = new URL(frame.url())
+    if (visited.at(-1) !== pathname + search) visited.push(pathname + search)
   })
 
   await page.goto(`/login?next=${encodeURIComponent('/login')}`)
   await expect(page).toHaveURL((url) => url.pathname === '/' && url.search === '')
   await expect(page.getByRole('heading', { name: REQUESTER_HOME })).toBeVisible()
-  // The load itself plus one redirect; a loop would keep replacing the URL.
-  expect(navigations).toBeLessThanOrEqual(3)
+  // The load itself, then one redirect home; a loop would keep going back to /login.
+  expect(visited).toEqual([`/login?next=${encodeURIComponent('/login')}`, '/'])
 })
